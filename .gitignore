@@ -180,3 +180,4 @@ tests_verify/data/
 tests_verify/config/
 tests_verify/weights/
 tests_verify/latest_verify.json
+tests_verify/official/

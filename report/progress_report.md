@@ -61,33 +61,33 @@ flowchart LR
 为避免“凭肉眼觉得没删坏”，项目建立了 4 层自动化验证机制（脚本见 `tests_verify/run_regression.py`）：
 
 1. **包路径严格隔离**：通过 `sys.path.insert(0, target_repo)` 强制加载待测目录的 `ultralytics` 并打印 `ultralytics.__file__`，杜绝误加载系统环境中的原版包。
-2. **黄金基线（Golden Baseline）机制**：在动第一刀之前，先在原版 `ultralytics-8.3.85` 上运行 4 条核心用例，将每张图的类别 `cls`、置信度 `conf`、框坐标 `xyxy`（Detect）与旋转框 `xywhr`（OBB）保存为 `golden_baseline.json`，并固化原版训出的 `obb_ref.pt` 作为 OBB 推理对照权重。
+2. **黄金基线（Golden Baseline）机制**：在原版 `ultralytics-8.3.85` 上使用官方预训练权重 `yolo11n.pt` / `yolo11n-obb.pt` 及标准 `COCO8` / `DOTA8` 数据集运行 4 条核心用例，将每张图的类别 `cls`、置信度 `conf`、框坐标 `xyxy`（Detect）与旋转框 `xywhr`（OBB）保存为 `golden_baseline.json`。
 3. **四条核心链路全自动回归**：
-   - **Test 1（Detect Predict）**：加载本地官方 `yolo11n.pt`，分别测单图与文件夹，逐框比对 `max_conf_diff` 与 `max_xyxy_diff`；
-   - **Test 2（Detect Train）**：在离线 `mini_det` 数据集上训练 2 epochs，验证 `last.pt` 生成并**重新加载该权重完成一次推理闭环**；
-   - **Test 3（OBB Train）**：在离线 `mini_obb`（8 点旋转框）数据集上训练 2 epochs，验证 `box_loss / cls_loss / dfl_loss` 每步数值与原版一致；
-   - **Test 4（OBB Predict）**：加载固定 `obb_ref.pt`，分别测单图与文件夹，逐框比对 `max_conf_diff` 与 `max_xywhr_diff`。
+   - **Test 1（Detect Predict）**：官方 `yolo11n.pt` + `COCO8 val` 单图及 4 图文件夹推理，逐框比对 `max_conf_diff` 与 `max_xyxy_diff`；
+   - **Test 2（Detect Train）**：官方 `COCO8` 数据集训练 2 epochs，验证 `last.pt` 生成并**重新加载该权重完成一次推理闭环**；
+   - **Test 3（OBB Train）**：官方 `DOTA8` 航拍数据集训练 2 epochs，验证 `box_loss / cls_loss / dfl_loss` 每步数值与原版一致并完成权重重载闭环；
+   - **Test 4（OBB Predict）**：官方 `yolo11n-obb.pt` + `DOTA8 val` 单图及 4 张真实航拍图文件夹推理，逐框比对 `max_conf_diff` 与 `max_xywhr_diff`。
 4. **边界拦截测试**：主动测试非法输入（摄像头 `0`、列表、`dummy.onnx`）并检查 `YOLO` 实例方法，验证不支持的功能已被彻底删除/拦截。
 
-### 实测对齐结果（`v0.5` vs 原版 `v0.0`）
+### 实测对齐结果（`v0.5` vs 原版 `v0.0`，官方权重 + 标准 COCO8 / DOTA8）
 
-| 测试用例 | 原版输出 | 精简版 `v0.5` 输出 | 最大误差 | 结论 |
+| 测试用例 | 原版输出 | 精简版输出 | 最大误差 | 结论 |
 | :--- | :--- | :--- | :---: | :---: |
-| Detect 单图 (`bus.jpg`) | 5 框 | 5 框 | `conf=0.000000`, `xyxy=0.0000` | **PASS** |
-| Detect 文件夹 (`bus + zidane`) | `[5, 3]` 框 | `[5, 3]` 框 | `conf=0.000000`, `xyxy=0.0000` | **PASS** |
-| OBB 单图 (`bus.jpg`) | 9 旋转框 | 9 旋转框 | `conf=0.000000`, `xywhr=0.0000` | **PASS** |
-| OBB 文件夹 (`bus + zidane`) | `[9, 6]` 旋转框 | `[9, 6]` 旋转框 | `conf=0.000000`, `xywhr=0.0000` | **PASS** |
-| Detect / OBB 训练闭环 | 2 epochs + 剥离优化器 | 2 epochs + 剥离优化器（loss 逐 step 一致） | `0.0000` | **PASS** |
+| Detect 单图 (`COCO8 val`) | 2 框 | 2 框 | `conf=0.000000`, `xyxy=0.0000` | **PASS** |
+| Detect 文件夹 (`COCO8 val` 4 图) | `[2, 2, 8, 2]` 框 | `[2, 2, 8, 2]` 框 | `conf=0.000000`, `xyxy=0.0000` | **PASS** |
+| OBB 单图 (`DOTA8 val`) | 4 旋转框 | 4 旋转框 | `conf=0.000000`, `xywhr=0.0000` | **PASS** |
+| OBB 文件夹 (`DOTA8 val` 4 图) | `[4, 1, 3, 1]` 旋转框 | `[4, 1, 3, 1]` 旋转框 | `conf=0.000000`, `xywhr=0.0000` | **PASS** |
+| Detect / OBB 训练闭环 (`COCO8` / `DOTA8`) | 2 epochs + 剥离优化器 | 2 epochs + 剥离优化器（loss 逐 step 一致） | `0.0000` | **PASS** |
 
 ---
 
-## 五、原版 vs 精简版可视化对比
+## 五、原版 vs 精简版多图可视化对比（各 4 组真实场景）
 
-### 1. Detect 推理对比（`yolo11n.pt`, `bus.jpg`）
-![Detect 对比](./assets/compare_detect_bus.jpg)
+### 1. Detect 推理对比（官方 `yolo11n.pt` · `COCO8 val` 4 图文件夹）
+![Detect 4图对比](./assets/compare_detect_coco8_4imgs.jpg)
 
-### 2. OBB 推理对比（`obb_ref.pt`, `bus.jpg`）
-![OBB 对比](./assets/compare_obb_bus.jpg)
+### 2. OBB 旋转目标推理对比（官方 `yolo11n-obb.pt` · `DOTA8` 4 张航拍图：港口船只 / 网球场泳池车辆 / 机场飞机）
+![OBB 4图对比](./assets/compare_obb_dota8_4imgs.jpg)
 
 ---
 

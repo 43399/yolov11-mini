@@ -1,8 +1,8 @@
 """
-YOLO11 极简重构自动化回归与基线对比脚本。
+YOLO11 极简重构自动化回归与基线对比脚本（官方权重 + 标准 COCO8 / DOTA8 数据集版）。
 
 支持两种模式：
-1. baseline：在原版 ultralytics-8.3.85 上运行 4 条核心用例，保存黄金基线 JSON 与 OBB 参考权重。
+1. baseline：在原版 ultralytics-8.3.85 上运行 4 条核心用例，保存黄金基线 JSON。
 2. verify：在精简版 yolov11-mini 上运行相同用例，自动对比代码量缩减与推理数值误差。
 """
 
@@ -15,14 +15,12 @@ import sys
 import time
 from pathlib import Path
 
-# 关闭在线检查与自动安装，确保完全离线可复现
 os.environ["ULTRALYTICS_AUTOINSTALL"] = "false"
 os.environ["YOLO_AUTOINSTALL"] = "false"
 os.environ["GIT_PYTHON_REFRESH"] = "quiet"
 
 SCRIPT_DIR = Path(__file__).resolve().parent
-DATA_DIR = SCRIPT_DIR / "data"
-WEIGHTS_DIR = SCRIPT_DIR / "weights"
+OFFICIAL_DIR = SCRIPT_DIR / "official"
 OUTPUTS_DIR = SCRIPT_DIR / "outputs"
 CONFIG_DIR = SCRIPT_DIR / "config"
 CONFIG_DIR.mkdir(parents=True, exist_ok=True)
@@ -31,94 +29,48 @@ BASELINE_JSON = SCRIPT_DIR / "golden_baseline.json"
 LATEST_JSON = SCRIPT_DIR / "latest_verify.json"
 
 LOCAL_DET_WEIGHT = Path("D:/PythonProject/ChuangXinBan/review_learn/data/weights/yolo11n.pt")
+LOCAL_OBB_WEIGHT = OFFICIAL_DIR / "yolo11n-obb.pt"
 
 
-def prepare_offline_datasets(assets_dir: Path) -> dict:
-    """基于自带 assets 图片构造离线极简 Detect 与 OBB 数据集及推理文件夹。"""
-    bus_img = assets_dir / "bus.jpg"
-    zidane_img = assets_dir / "zidane.jpg"
-    if not bus_img.exists() or not zidane_img.exists():
-        raise FileNotFoundError(f"未找到示例图片: {assets_dir}")
+def prepare_official_yamls(repo_path: Path) -> dict:
+    """基于本地解压的官方 coco8 与 dota8 数据集生成绝对路径 YAML，避免触发联网下载。"""
+    coco8_root = OFFICIAL_DIR / "coco8"
+    dota8_root = OFFICIAL_DIR / "dota8"
+    if not coco8_root.exists() or not dota8_root.exists():
+        raise FileNotFoundError(f"未找到官方 coco8/dota8 数据集目录: {OFFICIAL_DIR}")
 
-    # 1. 推理测试目录（2 张图）
-    predict_dir = DATA_DIR / "predict_dir"
-    predict_dir.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(bus_img, predict_dir / "bus.jpg")
-    shutil.copy2(zidane_img, predict_dir / "zidane.jpg")
+    # 从原版 cfg 读取标准类别名，仅将 path 改写为本地绝对路径
+    orig_coco8 = (repo_path / "ultralytics" / "cfg" / "datasets" / "coco8.yaml").read_text(encoding="utf-8")
+    orig_dota8 = (repo_path / "ultralytics" / "cfg" / "datasets" / "dota8.yaml").read_text(encoding="utf-8")
 
-    # 2. 极简 Detect 数据集（4 train + 2 val）
-    det_root = DATA_DIR / "mini_det"
-    for split in ("train", "val"):
-        (det_root / "images" / split).mkdir(parents=True, exist_ok=True)
-        (det_root / "labels" / split).mkdir(parents=True, exist_ok=True)
+    def rewrite_yaml(text: str, local_root: Path) -> str:
+        out_lines = []
+        for line in text.splitlines():
+            if line.strip().startswith("path:"):
+                out_lines.append(f"path: {local_root.as_posix()}")
+            elif line.strip().startswith("download:"):
+                continue
+            else:
+                out_lines.append(line)
+        return "\n".join(out_lines) + "\n"
 
-    det_samples = {
-        "train": [
-            ("bus_0.jpg", bus_img, "0 0.50 0.50 0.40 0.50\n1 0.25 0.60 0.18 0.35\n"),
-            ("zidane_0.jpg", zidane_img, "0 0.45 0.55 0.35 0.60\n"),
-            ("bus_1.jpg", bus_img, "0 0.50 0.50 0.40 0.50\n1 0.75 0.60 0.18 0.35\n"),
-            ("zidane_1.jpg", zidane_img, "0 0.60 0.50 0.30 0.55\n"),
-        ],
-        "val": [
-            ("bus_val.jpg", bus_img, "0 0.50 0.50 0.40 0.50\n"),
-            ("zidane_val.jpg", zidane_img, "0 0.45 0.55 0.35 0.60\n"),
-        ],
-    }
-    for split, items in det_samples.items():
-        for name, src, label_txt in items:
-            shutil.copy2(src, det_root / "images" / split / name)
-            (det_root / "labels" / split / f"{Path(name).stem}.txt").write_text(label_txt, encoding="utf-8")
+    coco8_yaml = OFFICIAL_DIR / "coco8_local.yaml"
+    dota8_yaml = OFFICIAL_DIR / "dota8_local.yaml"
+    coco8_yaml.write_text(rewrite_yaml(orig_coco8, coco8_root), encoding="utf-8")
+    dota8_yaml.write_text(rewrite_yaml(orig_dota8, dota8_root), encoding="utf-8")
 
-    det_yaml = det_root / "mini_det.yaml"
-    det_yaml.write_text(
-        f"path: {det_root.as_posix()}\n"
-        "train: images/train\n"
-        "val: images/val\n"
-        "names:\n"
-        "  0: person\n"
-        "  1: bus\n",
-        encoding="utf-8",
-    )
-
-    # 3. 极简 OBB 数据集（4 train + 2 val，标准 8 点归一化坐标）
-    obb_root = DATA_DIR / "mini_obb"
-    for split in ("train", "val"):
-        (obb_root / "images" / split).mkdir(parents=True, exist_ok=True)
-        (obb_root / "labels" / split).mkdir(parents=True, exist_ok=True)
-
-    obb_samples = {
-        "train": [
-            ("bus_0.jpg", bus_img, "0 0.30 0.30 0.70 0.30 0.70 0.70 0.30 0.70\n1 0.15 0.40 0.35 0.45 0.30 0.75 0.10 0.70\n"),
-            ("zidane_0.jpg", zidane_img, "0 0.25 0.25 0.65 0.30 0.60 0.80 0.20 0.75\n"),
-            ("bus_1.jpg", bus_img, "0 0.30 0.30 0.70 0.30 0.70 0.70 0.30 0.70\n"),
-            ("zidane_1.jpg", zidane_img, "1 0.40 0.20 0.80 0.25 0.75 0.75 0.35 0.70\n"),
-        ],
-        "val": [
-            ("bus_val.jpg", bus_img, "0 0.30 0.30 0.70 0.30 0.70 0.70 0.30 0.70\n"),
-            ("zidane_val.jpg", zidane_img, "0 0.25 0.25 0.65 0.30 0.60 0.80 0.20 0.75\n"),
-        ],
-    }
-    for split, items in obb_samples.items():
-        for name, src, label_txt in items:
-            shutil.copy2(src, obb_root / "images" / split / name)
-            (obb_root / "labels" / split / f"{Path(name).stem}.txt").write_text(label_txt, encoding="utf-8")
-
-    obb_yaml = obb_root / "mini_obb.yaml"
-    obb_yaml.write_text(
-        f"path: {obb_root.as_posix()}\n"
-        "train: images/train\n"
-        "val: images/val\n"
-        "names:\n"
-        "  0: obj_a\n"
-        "  1: obj_b\n",
-        encoding="utf-8",
-    )
+    det_val_dir = coco8_root / "images" / "val"
+    obb_val_dir = dota8_root / "images" / "val"
+    det_single = sorted(det_val_dir.glob("*.jpg"))[0]
+    obb_single = sorted(obb_val_dir.glob("*.jpg"))[0]
 
     return {
-        "predict_single": str(predict_dir / "bus.jpg"),
-        "predict_dir": str(predict_dir),
-        "det_yaml": str(det_yaml),
-        "obb_yaml": str(obb_yaml),
+        "det_single": str(det_single),
+        "det_dir": str(det_val_dir),
+        "det_yaml": str(coco8_yaml),
+        "obb_single": str(obb_single),
+        "obb_dir": str(obb_val_dir),
+        "obb_yaml": str(dota8_yaml),
     }
 
 
@@ -133,7 +85,6 @@ def collect_code_stats(repo_path: Path) -> dict:
         total_lines += len(text.splitlines())
         total_bytes += f.stat().st_size
 
-    # 子进程测量冷启动 import 耗时
     code = (
         f"import sys, time; sys.path.insert(0, r'{repo_path}'); "
         "t0 = time.perf_counter(); import ultralytics; "
@@ -206,7 +157,7 @@ def compare_predictions(name: str, base_list: list, cur_list: list, box_key: str
 
 
 def main():
-    parser = argparse.ArgumentParser(description="YOLO11 极简重构回归测试脚本")
+    parser = argparse.ArgumentParser(description="YOLO11 极简重构回归测试脚本（官方 COCO8 / DOTA8 版）")
     parser.add_argument("--target", type=str, required=True, help="待测代码仓库根目录路径")
     parser.add_argument("--mode", choices=["baseline", "verify"], required=True, help="baseline 保存基准 / verify 对比基准")
     parser.add_argument("--device", type=str, default="0", help="推理与训练设备，默认 0 (GPU)")
@@ -222,17 +173,13 @@ def main():
     print(f"[INFO] 加载 ultralytics 路径: {ultralytics.__file__}")
     print(f"[INFO] PyTorch: {torch.__version__}, CUDA: {torch.cuda.is_available()}")
 
-    # 统计代码规模
     stats = collect_code_stats(repo_path)
     print(
         f"[STATS] py_files={stats['py_files']}, total_lines={stats['total_lines']}, "
         f"import_sec={stats['import_sec']:.3f}s"
     )
 
-    # 准备离线数据集
-    assets_dir = repo_path / "ultralytics" / "assets"
-    paths = prepare_offline_datasets(assets_dir)
-    WEIGHTS_DIR.mkdir(parents=True, exist_ok=True)
+    paths = prepare_official_yamls(repo_path)
     run_out_dir = OUTPUTS_DIR / args.mode
     if run_out_dir.exists():
         shutil.rmtree(run_out_dir)
@@ -247,18 +194,18 @@ def main():
     }
 
     # ------------------------------------------------------------------
-    # 测试 1：Detect Predict（单图 + 文件夹，使用本地真实 yolo11n.pt）
+    # 测试 1：Detect Predict（官方 yolo11n.pt + COCO8 val 单图 & 4图文件夹）
     # ------------------------------------------------------------------
-    print("\n[TEST 1/4] Detect Predict (单图 + 文件夹)...")
+    print("\n[TEST 1/4] Detect Predict (官方 yolo11n.pt + COCO8 val 单图 & 4图文件夹)...")
     if not LOCAL_DET_WEIGHT.exists():
         raise FileNotFoundError(f"未找到本地 Detect 权重: {LOCAL_DET_WEIGHT}")
     det_model = YOLO(str(LOCAL_DET_WEIGHT))
     t0 = time.perf_counter()
     det_single = det_model.predict(
-        source=paths["predict_single"], imgsz=640, conf=0.25, device=args.device, verbose=False, save=False
+        source=paths["det_single"], imgsz=640, conf=0.25, device=args.device, verbose=False, save=False
     )
     det_dir = det_model.predict(
-        source=paths["predict_dir"], imgsz=640, conf=0.25, device=args.device, verbose=False, save=False
+        source=paths["det_dir"], imgsz=640, conf=0.25, device=args.device, verbose=False, save=False
     )
     report["tests"]["detect_predict"] = {
         "elapsed_sec": round(time.perf_counter() - t0, 3),
@@ -267,13 +214,13 @@ def main():
     }
     print(
         f"  单图检测框数: {report['tests']['detect_predict']['single'][0]['num_boxes']}, "
-        f"文件夹检测框数: {[x['num_boxes'] for x in report['tests']['detect_predict']['dir']]}"
+        f"文件夹(4图)检测框数: {[x['num_boxes'] for x in report['tests']['detect_predict']['dir']]}"
     )
 
     # ------------------------------------------------------------------
-    # 测试 2：Detect Train（2 epochs 离线烟雾训练 + 权重闭环加载推理）
+    # 测试 2：Detect Train（官方 COCO8, 2 epochs + 权重重载推理闭环）
     # ------------------------------------------------------------------
-    print("\n[TEST 2/4] Detect Train (mini_det, 2 epochs)...")
+    print("\n[TEST 2/4] Detect Train (COCO8, 2 epochs)...")
     t0 = time.perf_counter()
     det_train_model = YOLO(str(repo_path / "ultralytics" / "cfg" / "models" / "11" / "yolo11.yaml"))
     det_train_model.train(
@@ -295,9 +242,8 @@ def main():
     )
     det_last_pt = run_out_dir / "det_train" / "weights" / "last.pt"
     assert det_last_pt.exists(), f"Detect 训练未生成权重: {det_last_pt}"
-    # 闭环验证：加载刚训完的权重做一次推理
     _ = YOLO(str(det_last_pt)).predict(
-        source=paths["predict_single"], imgsz=320, conf=0.01, device=args.device, verbose=False, save=False
+        source=paths["det_single"], imgsz=320, conf=0.01, device=args.device, verbose=False, save=False
     )
     report["tests"]["detect_train"] = {
         "elapsed_sec": round(time.perf_counter() - t0, 3),
@@ -307,9 +253,9 @@ def main():
     print(f"  Detect Train PASS ({report['tests']['detect_train']['elapsed_sec']}s)")
 
     # ------------------------------------------------------------------
-    # 测试 3：OBB Train（2 epochs 离线烟雾训练）
+    # 测试 3：OBB Train（官方 DOTA8, 2 epochs + 权重重载推理闭环）
     # ------------------------------------------------------------------
-    print("\n[TEST 3/4] OBB Train (mini_obb, 2 epochs)...")
+    print("\n[TEST 3/4] OBB Train (DOTA8, 2 epochs)...")
     t0 = time.perf_counter()
     obb_train_model = YOLO(str(repo_path / "ultralytics" / "cfg" / "models" / "11" / "yolo11-obb.yaml"))
     obb_train_model.train(
@@ -331,9 +277,9 @@ def main():
     )
     obb_last_pt = run_out_dir / "obb_train" / "weights" / "last.pt"
     assert obb_last_pt.exists(), f"OBB 训练未生成权重: {obb_last_pt}"
-    obb_ref_pt = WEIGHTS_DIR / "obb_ref.pt"
-    if args.mode == "baseline":
-        shutil.copy2(obb_last_pt, obb_ref_pt)
+    _ = YOLO(str(obb_last_pt)).predict(
+        source=paths["obb_single"], imgsz=320, conf=0.01, device=args.device, verbose=False, save=False
+    )
     report["tests"]["obb_train"] = {
         "elapsed_sec": round(time.perf_counter() - t0, 3),
         "last_pt_exists": True,
@@ -342,18 +288,18 @@ def main():
     print(f"  OBB Train PASS ({report['tests']['obb_train']['elapsed_sec']}s)")
 
     # ------------------------------------------------------------------
-    # 测试 4：OBB Predict（单图 + 文件夹，使用固定参考权重 obb_ref.pt）
+    # 测试 4：OBB Predict（官方 yolo11n-obb.pt + DOTA8 val 单图 & 4图航拍文件夹）
     # ------------------------------------------------------------------
-    print("\n[TEST 4/4] OBB Predict (单图 + 文件夹)...")
-    if not obb_ref_pt.exists():
-        raise FileNotFoundError(f"未找到 OBB 参考权重，请先运行 --mode baseline: {obb_ref_pt}")
-    obb_model = YOLO(str(obb_ref_pt))
+    print("\n[TEST 4/4] OBB Predict (官方 yolo11n-obb.pt + DOTA8 val 单图 & 4图航拍文件夹)...")
+    if not LOCAL_OBB_WEIGHT.exists():
+        raise FileNotFoundError(f"未找到官方 OBB 权重: {LOCAL_OBB_WEIGHT}")
+    obb_model = YOLO(str(LOCAL_OBB_WEIGHT))
     t0 = time.perf_counter()
     obb_single = obb_model.predict(
-        source=paths["predict_single"], imgsz=320, conf=0.001, max_det=10, device=args.device, verbose=False, save=False
+        source=paths["obb_single"], imgsz=1024, conf=0.25, device=args.device, verbose=False, save=False
     )
     obb_dir = obb_model.predict(
-        source=paths["predict_dir"], imgsz=320, conf=0.001, max_det=10, device=args.device, verbose=False, save=False
+        source=paths["obb_dir"], imgsz=1024, conf=0.25, device=args.device, verbose=False, save=False
     )
     report["tests"]["obb_predict"] = {
         "elapsed_sec": round(time.perf_counter() - t0, 3),
@@ -362,15 +308,13 @@ def main():
     }
     print(
         f"  单图 OBB 框数: {report['tests']['obb_predict']['single'][0]['num_boxes']}, "
-        f"文件夹 OBB 框数: {[x['num_boxes'] for x in report['tests']['obb_predict']['dir']]}"
+        f"文件夹(4图) OBB 框数: {[x['num_boxes'] for x in report['tests']['obb_predict']['dir']]}"
     )
 
-    # 保存报告
     out_json = BASELINE_JSON if args.mode == "baseline" else LATEST_JSON
     out_json.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
     print(f"\n[SAVED] 报告已保存至: {out_json}")
 
-    # 如果是 verify 模式，与 golden_baseline.json 自动对账
     if args.mode == "verify":
         if not BASELINE_JSON.exists():
             raise FileNotFoundError(f"未找到黄金基线文件: {BASELINE_JSON}")
@@ -384,16 +328,16 @@ def main():
 
         checks = [
             compare_predictions(
-                "Detect 单图", base["tests"]["detect_predict"]["single"], report["tests"]["detect_predict"]["single"], "xyxy"
+                "Detect 单图 (COCO8)", base["tests"]["detect_predict"]["single"], report["tests"]["detect_predict"]["single"], "xyxy"
             ),
             compare_predictions(
-                "Detect 文件夹", base["tests"]["detect_predict"]["dir"], report["tests"]["detect_predict"]["dir"], "xyxy"
+                "Detect 文件夹 (COCO8 4图)", base["tests"]["detect_predict"]["dir"], report["tests"]["detect_predict"]["dir"], "xyxy"
             ),
             compare_predictions(
-                "OBB 单图", base["tests"]["obb_predict"]["single"], report["tests"]["obb_predict"]["single"], "xywhr"
+                "OBB 单图 (DOTA8)", base["tests"]["obb_predict"]["single"], report["tests"]["obb_predict"]["single"], "xywhr"
             ),
             compare_predictions(
-                "OBB 文件夹", base["tests"]["obb_predict"]["dir"], report["tests"]["obb_predict"]["dir"], "xywhr"
+                "OBB 文件夹 (DOTA8 4图)", base["tests"]["obb_predict"]["dir"], report["tests"]["obb_predict"]["dir"], "xywhr"
             ),
         ]
         all_ok = True
