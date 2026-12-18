@@ -173,3 +173,10 @@ pnnx*
 
 # calibration image
 calibration_*.npy
+
+# Regression test runtime artifacts
+tests_verify/outputs/
+tests_verify/data/
+tests_verify/config/
+tests_verify/weights/
+tests_verify/latest_verify.json
