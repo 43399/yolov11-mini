@@ -227,48 +227,17 @@ class Results(SimpleClass):
         ...     result.save(filename="result.jpg")  # Save annotated image
     """
 
-    def __init__(
-        self, orig_img, path, names, boxes=None, masks=None, probs=None, keypoints=None, obb=None, speed=None
-    ) -> None:
-        """
-        Initialize the Results class for storing and manipulating inference results.
-
-        Args:
-            orig_img (numpy.ndarray): The original image as a numpy array.
-            path (str): The path to the image file.
-            names (Dict): A dictionary of class names.
-            boxes (torch.Tensor | None): A 2D tensor of bounding box coordinates for each detection.
-            masks (torch.Tensor | None): A 3D tensor of detection masks, where each mask is a binary image.
-            probs (torch.Tensor | None): A 1D tensor of probabilities of each class for classification task.
-            keypoints (torch.Tensor | None): A 2D tensor of keypoint coordinates for each detection.
-            obb (torch.Tensor | None): A 2D tensor of oriented bounding box coordinates for each detection.
-            speed (Dict | None): A dictionary containing preprocess, inference, and postprocess speeds (ms/image).
-
-        Examples:
-            >>> results = model("path/to/image.jpg")
-            >>> result = results[0]  # Get the first result
-            >>> boxes = result.boxes  # Get the boxes for the first result
-            >>> masks = result.masks  # Get the masks for the first result
-
-        Notes:
-            For the default pose model, keypoint indices for human body pose estimation are:
-            0: Nose, 1: Left Eye, 2: Right Eye, 3: Left Ear, 4: Right Ear
-            5: Left Shoulder, 6: Right Shoulder, 7: Left Elbow, 8: Right Elbow
-            9: Left Wrist, 10: Right Wrist, 11: Left Hip, 12: Right Hip
-            13: Left Knee, 14: Right Knee, 15: Left Ankle, 16: Right Ankle
-        """
+    def __init__(self, orig_img, path, names, boxes=None, obb=None, speed=None) -> None:
+        """Initialize the Results class for storing Detection and OBB inference results."""
         self.orig_img = orig_img
         self.orig_shape = orig_img.shape[:2]
         self.boxes = Boxes(boxes, self.orig_shape) if boxes is not None else None  # native size boxes
-        self.masks = Masks(masks, self.orig_shape) if masks is not None else None  # native size or imgsz masks
-        self.probs = Probs(probs) if probs is not None else None
-        self.keypoints = Keypoints(keypoints, self.orig_shape) if keypoints is not None else None
         self.obb = OBB(obb, self.orig_shape) if obb is not None else None
         self.speed = speed if speed is not None else {"preprocess": None, "inference": None, "postprocess": None}
         self.names = names
         self.path = path
         self.save_dir = None
-        self._keys = "boxes", "masks", "probs", "keypoints", "obb"
+        self._keys = ("boxes", "obb")
 
     def __getitem__(self, idx):
         """
@@ -305,36 +274,12 @@ class Results(SimpleClass):
             if v is not None:
                 return len(v)
 
-    def update(self, boxes=None, masks=None, probs=None, obb=None, keypoints=None):
-        """
-        Updates the Results object with new detection data.
-
-        This method allows updating the boxes, masks, probabilities, and oriented bounding boxes (OBB) of the
-        Results object. It ensures that boxes are clipped to the original image shape.
-
-        Args:
-            boxes (torch.Tensor | None): A tensor of shape (N, 6) containing bounding box coordinates and
-                confidence scores. The format is (x1, y1, x2, y2, conf, class).
-            masks (torch.Tensor | None): A tensor of shape (N, H, W) containing segmentation masks.
-            probs (torch.Tensor | None): A tensor of shape (num_classes,) containing class probabilities.
-            obb (torch.Tensor | None): A tensor of shape (N, 5) containing oriented bounding box coordinates.
-            keypoints (torch.Tensor | None): A tensor of shape (N, 17, 3) containing keypoints.
-
-        Examples:
-            >>> results = model("image.jpg")
-            >>> new_boxes = torch.tensor([[100, 100, 200, 200, 0.9, 0]])
-            >>> results[0].update(boxes=new_boxes)
-        """
+    def update(self, boxes=None, obb=None):
+        """Updates the Results object with new detection or OBB data."""
         if boxes is not None:
             self.boxes = Boxes(ops.clip_boxes(boxes, self.orig_shape), self.orig_shape)
-        if masks is not None:
-            self.masks = Masks(masks, self.orig_shape)
-        if probs is not None:
-            self.probs = probs
         if obb is not None:
             self.obb = OBB(obb, self.orig_shape)
-        if keypoints is not None:
-            self.keypoints = Keypoints(keypoints, self.orig_shape)
 
     def _apply(self, fn, *args, **kwargs):
         """
@@ -454,88 +399,28 @@ class Results(SimpleClass):
         font="Arial.ttf",
         pil=False,
         img=None,
-        im_gpu=None,
-        kpt_radius=5,
-        kpt_line=True,
         labels=True,
         boxes=True,
-        masks=True,
-        probs=True,
         show=False,
         save=False,
         filename=None,
         color_mode="class",
     ):
-        """
-        Plots detection results on an input RGB image.
-
-        Args:
-            conf (bool): Whether to plot detection confidence scores.
-            line_width (float | None): Line width of bounding boxes. If None, scaled to image size.
-            font_size (float | None): Font size for text. If None, scaled to image size.
-            font (str): Font to use for text.
-            pil (bool): Whether to return the image as a PIL Image.
-            img (np.ndarray | None): Image to plot on. If None, uses original image.
-            im_gpu (torch.Tensor | None): Normalized image on GPU for faster mask plotting.
-            kpt_radius (int): Radius of drawn keypoints.
-            kpt_line (bool): Whether to draw lines connecting keypoints.
-            labels (bool): Whether to plot labels of bounding boxes.
-            boxes (bool): Whether to plot bounding boxes.
-            masks (bool): Whether to plot masks.
-            probs (bool): Whether to plot classification probabilities.
-            show (bool): Whether to display the annotated image.
-            save (bool): Whether to save the annotated image.
-            filename (str | None): Filename to save image if save is True.
-            color_mode (bool): Specify the color mode, e.g., 'instance' or 'class'. Default to 'class'.
-
-        Returns:
-            (np.ndarray): Annotated image as a numpy array.
-
-        Examples:
-            >>> results = model("image.jpg")
-            >>> for result in results:
-            >>>     im = result.plot()
-            >>>     im.show()
-        """
+        """Plots detection or OBB results on an input RGB image."""
         assert color_mode in {"instance", "class"}, f"Expected color_mode='instance' or 'class', not {color_mode}."
-        if img is None and isinstance(self.orig_img, torch.Tensor):
-            img = (self.orig_img[0].detach().permute(1, 2, 0).contiguous() * 255).to(torch.uint8).cpu().numpy()
-
         names = self.names
         is_obb = self.obb is not None
         pred_boxes, show_boxes = self.obb if is_obb else self.boxes, boxes
-        pred_masks, show_masks = self.masks, masks
-        pred_probs, show_probs = self.probs, probs
         annotator = Annotator(
             deepcopy(self.orig_img if img is None else img),
             line_width,
             font_size,
             font,
-            pil or (pred_probs is not None and show_probs),  # Classify tasks default to pil=True
+            pil,
             example=names,
         )
 
-        # Plot Segment results
-        if pred_masks and show_masks:
-            if im_gpu is None:
-                img = LetterBox(pred_masks.shape[1:])(image=annotator.result())
-                im_gpu = (
-                    torch.as_tensor(img, dtype=torch.float16, device=pred_masks.data.device)
-                    .permute(2, 0, 1)
-                    .flip(0)
-                    .contiguous()
-                    / 255
-                )
-            idx = (
-                pred_boxes.id
-                if pred_boxes.id is not None and color_mode == "instance"
-                else pred_boxes.cls
-                if pred_boxes and color_mode == "class"
-                else reversed(range(len(pred_masks)))
-            )
-            annotator.masks(pred_masks.data, colors=[colors(x, True) for x in idx], im_gpu=im_gpu)
-
-        # Plot Detect results
+        # Plot Detect / OBB results
         if pred_boxes is not None and show_boxes:
             for i, d in enumerate(reversed(pred_boxes)):
                 c, d_conf, id = int(d.cls), float(d.conf) if conf else None, None if d.id is None else int(d.id.item())
@@ -558,28 +443,8 @@ class Results(SimpleClass):
                     rotated=is_obb,
                 )
 
-        # Plot Classify results
-        if pred_probs is not None and show_probs:
-            text = ",\n".join(f"{names[j] if names else j} {pred_probs.data[j]:.2f}" for j in pred_probs.top5)
-            x = round(self.orig_shape[0] * 0.03)
-            annotator.text([x, x], text, txt_color=(255, 255, 255))  # TODO: allow setting colors
-
-        # Plot Pose results
-        if self.keypoints is not None:
-            for i, k in enumerate(reversed(self.keypoints.data)):
-                annotator.kpts(
-                    k,
-                    self.orig_shape,
-                    radius=kpt_radius,
-                    kpt_line=kpt_line,
-                    kpt_color=colors(i, True) if color_mode == "instance" else None,
-                )
-
-        # Show results
         if show:
             annotator.show(self.path)
-
-        # Save results
         if save:
             annotator.save(filename)
 
@@ -631,87 +496,26 @@ class Results(SimpleClass):
         return filename
 
     def verbose(self):
-        """
-        Returns a log string for each task in the results, detailing detection and classification outcomes.
-
-        This method generates a human-readable string summarizing the detection and classification results. It includes
-        the number of detections for each class and the top probabilities for classification tasks.
-
-        Returns:
-            (str): A formatted string containing a summary of the results. For detection tasks, it includes the
-                number of detections per class. For classification tasks, it includes the top 5 class probabilities.
-
-        Examples:
-            >>> results = model("path/to/image.jpg")
-            >>> for result in results:
-            >>>     print(result.verbose())
-            2 persons, 1 car, 3 traffic lights,
-            dog 0.92, cat 0.78, horse 0.64,
-
-        Notes:
-            - If there are no detections, the method returns "(no detections), " for detection tasks.
-            - For classification tasks, it returns the top 5 class probabilities and their corresponding class names.
-            - The returned string is comma-separated and ends with a comma and a space.
-        """
+        """Returns a log string summarizing detection or OBB outcomes."""
         log_string = ""
-        probs = self.probs
         if len(self) == 0:
-            return log_string if probs is not None else f"{log_string}(no detections), "
-        if probs is not None:
-            log_string += f"{', '.join(f'{self.names[j]} {probs.data[j]:.2f}' for j in probs.top5)}, "
-        if boxes := self.boxes:
+            return f"{log_string}(no detections), "
+        boxes = self.obb if self.obb is not None else self.boxes
+        if boxes:
             for c in boxes.cls.unique():
                 n = (boxes.cls == c).sum()  # detections per class
                 log_string += f"{n} {self.names[int(c)]}{'s' * (n > 1)}, "
         return log_string
 
     def save_txt(self, txt_file, save_conf=False):
-        """
-        Save detection results to a text file.
-
-        Args:
-            txt_file (str | Path): Path to the output text file.
-            save_conf (bool): Whether to include confidence scores in the output.
-
-        Returns:
-            (str): Path to the saved text file.
-
-        Examples:
-            >>> from ultralytics import YOLO
-            >>> model = YOLO("yolo11n.pt")
-            >>> results = model("path/to/image.jpg")
-            >>> for result in results:
-            >>>     result.save_txt("output.txt")
-
-        Notes:
-            - The file will contain one line per detection or classification with the following structure:
-              - For detections: `class confidence x_center y_center width height`
-              - For classifications: `confidence class_name`
-              - For masks and keypoints, the specific formats will vary accordingly.
-            - The function will create the output directory if it does not exist.
-            - If save_conf is False, the confidence scores will be excluded from the output.
-            - Existing contents of the file will not be overwritten; new results will be appended.
-        """
+        """Save detection or OBB results to a text file."""
         is_obb = self.obb is not None
         boxes = self.obb if is_obb else self.boxes
-        masks = self.masks
-        probs = self.probs
-        kpts = self.keypoints
         texts = []
-        if probs is not None:
-            # Classify
-            [texts.append(f"{probs.data[j]:.2f} {self.names[j]}") for j in probs.top5]
-        elif boxes:
-            # Detect/segment/pose
-            for j, d in enumerate(boxes):
+        if boxes:
+            for d in boxes:
                 c, conf, id = int(d.cls), float(d.conf), None if d.id is None else int(d.id.item())
                 line = (c, *(d.xyxyxyxyn.view(-1) if is_obb else d.xywhn.view(-1)))
-                if masks:
-                    seg = masks[j].xyn[0].copy().reshape(-1)  # reversed mask.xyn, (n,2) to (n*2)
-                    line = (c, *seg)
-                if kpts is not None:
-                    kpt = torch.cat((kpts[j].xyn, kpts[j].conf[..., None]), 2) if kpts[j].has_visible else kpts[j].xyn
-                    line += (*kpt.reshape(-1).tolist(),)
                 line += (conf,) * save_conf + (() if id is None else (id,))
                 texts.append(("%g " * len(line)).rstrip() % line)
 
@@ -721,30 +525,7 @@ class Results(SimpleClass):
                 f.writelines(text + "\n" for text in texts)
 
     def save_crop(self, save_dir, file_name=Path("im.jpg")):
-        """
-        Saves cropped detection images to specified directory.
-
-        This method saves cropped images of detected objects to a specified directory. Each crop is saved in a
-        subdirectory named after the object's class, with the filename based on the input file_name.
-
-        Args:
-            save_dir (str | Path): Directory path where cropped images will be saved.
-            file_name (str | Path): Base filename for the saved cropped images. Default is Path("im.jpg").
-
-        Notes:
-            - This method does not support Classify or Oriented Bounding Box (OBB) tasks.
-            - Crops are saved as 'save_dir/class_name/file_name.jpg'.
-            - The method will create necessary subdirectories if they don't exist.
-            - Original image is copied before cropping to avoid modifying the original.
-
-        Examples:
-            >>> results = model("path/to/image.jpg")
-            >>> for result in results:
-            >>>     result.save_crop(save_dir="path/to/crops", file_name="detection")
-        """
-        if self.probs is not None:
-            LOGGER.warning("WARNING ⚠️ Classify task do not support `save_crop`.")
-            return
+        """Saves cropped detection images to specified directory."""
         if self.obb is not None:
             LOGGER.warning("WARNING ⚠️ OBB task do not support `save_crop`.")
             return
@@ -757,46 +538,12 @@ class Results(SimpleClass):
             )
 
     def summary(self, normalize=False, decimals=5):
-        """
-        Converts inference results to a summarized dictionary with optional normalization for box coordinates.
-
-        This method creates a list of detection dictionaries, each containing information about a single
-        detection or classification result. For classification tasks, it returns the top class and its
-        confidence. For detection tasks, it includes class information, bounding box coordinates, and
-        optionally mask segments and keypoints.
-
-        Args:
-            normalize (bool): Whether to normalize bounding box coordinates by image dimensions. Defaults to False.
-            decimals (int): Number of decimal places to round the output values to. Defaults to 5.
-
-        Returns:
-            (List[Dict]): A list of dictionaries, each containing summarized information for a single
-                detection or classification result. The structure of each dictionary varies based on the
-                task type (classification or detection) and available information (boxes, masks, keypoints).
-
-        Examples:
-            >>> results = model("image.jpg")
-            >>> for result in results:
-            >>>     summary = result.summary()
-            >>>     print(summary)
-        """
-        # Create list of detection dictionaries
+        """Converts detection or OBB inference results to a summarized list of dicts."""
         results = []
-        if self.probs is not None:
-            class_id = self.probs.top1
-            results.append(
-                {
-                    "name": self.names[class_id],
-                    "class": class_id,
-                    "confidence": round(self.probs.top1conf.item(), decimals),
-                }
-            )
-            return results
-
         is_obb = self.obb is not None
         data = self.obb if is_obb else self.boxes
         h, w = self.orig_shape if normalize else (1, 1)
-        for i, row in enumerate(data):  # xyxy, track_id if tracking, conf, class_id
+        for row in data:
             class_id, conf = int(row.cls), round(row.conf.item(), decimals)
             box = (row.xyxyxyxy if is_obb else row.xyxy).squeeze().reshape(-1, 2).tolist()
             xy = {}
@@ -805,200 +552,10 @@ class Results(SimpleClass):
                 xy[f"y{j + 1}"] = round(b[1] / h, decimals)
             result = {"name": self.names[class_id], "class": class_id, "confidence": conf, "box": xy}
             if data.is_track:
-                result["track_id"] = int(row.id.item())  # track ID
-            if self.masks:
-                result["segments"] = {
-                    "x": (self.masks.xy[i][:, 0] / w).round(decimals).tolist(),
-                    "y": (self.masks.xy[i][:, 1] / h).round(decimals).tolist(),
-                }
-            if self.keypoints is not None:
-                x, y, visible = self.keypoints[i].data[0].cpu().unbind(dim=1)  # torch Tensor
-                result["keypoints"] = {
-                    "x": (x / w).numpy().round(decimals).tolist(),  # decimals named argument required
-                    "y": (y / h).numpy().round(decimals).tolist(),
-                    "visible": visible.numpy().round(decimals).tolist(),
-                }
+                result["track_id"] = int(row.id.item())
             results.append(result)
-
         return results
 
-    def to_df(self, normalize=False, decimals=5):
-        """
-        Converts detection results to a Pandas Dataframe.
-
-        This method converts the detection results into Pandas Dataframe format. It includes information
-        about detected objects such as bounding boxes, class names, confidence scores, and optionally
-        segmentation masks and keypoints.
-
-        Args:
-            normalize (bool): Whether to normalize the bounding box coordinates by the image dimensions.
-                If True, coordinates will be returned as float values between 0 and 1. Defaults to False.
-            decimals (int): Number of decimal places to round the output values to. Defaults to 5.
-
-        Returns:
-            (DataFrame): A Pandas Dataframe containing all the information in results in an organized way.
-
-        Examples:
-            >>> results = model("path/to/image.jpg")
-            >>> for result in results:
-            >>>     df_result = result.to_df()
-            >>>     print(df_result)
-        """
-        import pandas as pd  # scope for faster 'import ultralytics'
-
-        return pd.DataFrame(self.summary(normalize=normalize, decimals=decimals))
-
-    def to_csv(self, normalize=False, decimals=5, *args, **kwargs):
-        """
-        Converts detection results to a CSV format.
-
-        This method serializes the detection results into a CSV format. It includes information
-        about detected objects such as bounding boxes, class names, confidence scores, and optionally
-        segmentation masks and keypoints.
-
-        Args:
-            normalize (bool): Whether to normalize the bounding box coordinates by the image dimensions.
-                If True, coordinates will be returned as float values between 0 and 1. Defaults to False.
-            decimals (int): Number of decimal places to round the output values to. Defaults to 5.
-            *args (Any): Variable length argument list to be passed to pandas.DataFrame.to_csv().
-            **kwargs (Any): Arbitrary keyword arguments to be passed to pandas.DataFrame.to_csv().
-
-
-        Returns:
-            (str): CSV containing all the information in results in an organized way.
-
-        Examples:
-            >>> results = model("path/to/image.jpg")
-            >>> for result in results:
-            >>>     csv_result = result.to_csv()
-            >>>     print(csv_result)
-        """
-        return self.to_df(normalize=normalize, decimals=decimals).to_csv(*args, **kwargs)
-
-    def to_xml(self, normalize=False, decimals=5, *args, **kwargs):
-        """
-        Converts detection results to XML format.
-
-        This method serializes the detection results into an XML format. It includes information
-        about detected objects such as bounding boxes, class names, confidence scores, and optionally
-        segmentation masks and keypoints.
-
-        Args:
-            normalize (bool): Whether to normalize the bounding box coordinates by the image dimensions.
-                If True, coordinates will be returned as float values between 0 and 1. Defaults to False.
-            decimals (int): Number of decimal places to round the output values to. Defaults to 5.
-            *args (Any): Variable length argument list to be passed to pandas.DataFrame.to_xml().
-            **kwargs (Any): Arbitrary keyword arguments to be passed to pandas.DataFrame.to_xml().
-
-        Returns:
-            (str): An XML string containing all the information in results in an organized way.
-
-        Examples:
-            >>> results = model("path/to/image.jpg")
-            >>> for result in results:
-            >>>     xml_result = result.to_xml()
-            >>>     print(xml_result)
-        """
-        check_requirements("lxml")
-        df = self.to_df(normalize=normalize, decimals=decimals)
-        return '<?xml version="1.0" encoding="utf-8"?>\n<root></root>' if df.empty else df.to_xml(*args, **kwargs)
-
-    def tojson(self, normalize=False, decimals=5):
-        """Deprecated version of to_json()."""
-        LOGGER.warning("WARNING ⚠️ 'result.tojson()' is deprecated, replace with 'result.to_json()'.")
-        return self.to_json(normalize, decimals)
-
-    def to_json(self, normalize=False, decimals=5):
-        """
-        Converts detection results to JSON format.
-
-        This method serializes the detection results into a JSON-compatible format. It includes information
-        about detected objects such as bounding boxes, class names, confidence scores, and optionally
-        segmentation masks and keypoints.
-
-        Args:
-            normalize (bool): Whether to normalize the bounding box coordinates by the image dimensions.
-                If True, coordinates will be returned as float values between 0 and 1. Defaults to False.
-            decimals (int): Number of decimal places to round the output values to. Defaults to 5.
-
-        Returns:
-            (str): A JSON string containing the serialized detection results.
-
-        Examples:
-            >>> results = model("path/to/image.jpg")
-            >>> for result in results:
-            >>>     json_result = result.to_json()
-            >>>     print(json_result)
-
-        Notes:
-            - For classification tasks, the JSON will contain class probabilities instead of bounding boxes.
-            - For object detection tasks, the JSON will include bounding box coordinates, class names, and
-              confidence scores.
-            - If available, segmentation masks and keypoints will also be included in the JSON output.
-            - The method uses the `summary` method internally to generate the data structure before
-              converting it to JSON.
-        """
-        import json
-
-        return json.dumps(self.summary(normalize=normalize, decimals=decimals), indent=2)
-
-    def to_sql(self, table_name="results", normalize=False, decimals=5, db_path="results.db"):
-        """
-        Converts detection results to an SQL-compatible format.
-
-        This method serializes the detection results into a format compatible with SQL databases.
-        It includes information about detected objects such as bounding boxes, class names, confidence scores,
-        and optionally segmentation masks, keypoints or oriented bounding boxes.
-
-        Args:
-            table_name (str): Name of the SQL table where the data will be inserted. Defaults to "detection_results".
-            normalize (bool): Whether to normalize the bounding box coordinates by the image dimensions.
-                If True, coordinates will be returned as float values between 0 and 1. Defaults to False.
-            decimals (int): Number of decimal places to round the bounding boxes values to. Defaults to 5.
-            db_path (str): Path to the SQLite database file. Defaults to "results.db".
-
-        Examples:
-            >>> results = model("path/to/image.jpg")
-            >>> for result in results:
-            >>>     result.to_sql()
-        """
-        import json
-        import sqlite3
-
-        # Convert results to a list of dictionaries
-        data = self.summary(normalize=normalize, decimals=decimals)
-        if len(data) == 0:
-            LOGGER.warning("⚠️ No results to save to SQL. Results dict is empty")
-            return
-
-        # Connect to the SQLite database
-        conn = sqlite3.connect(db_path)
-        cursor = conn.cursor()
-
-        # Create table if it doesn't exist
-        columns = (
-            "id INTEGER PRIMARY KEY AUTOINCREMENT, class_name TEXT, confidence REAL, box TEXT, masks TEXT, kpts TEXT"
-        )
-        cursor.execute(f"CREATE TABLE IF NOT EXISTS {table_name} ({columns})")
-
-        # Insert data into the table
-        for item in data:
-            cursor.execute(
-                f"INSERT INTO {table_name} (class_name, confidence, box, masks, kpts) VALUES (?, ?, ?, ?, ?)",
-                (
-                    item.get("name"),
-                    item.get("confidence"),
-                    json.dumps(item.get("box", {})),
-                    json.dumps(item.get("segments", {})),
-                    json.dumps(item.get("keypoints", {})),
-                ),
-            )
-
-        # Commit and close the connection
-        conn.commit()
-        conn.close()
-
-        LOGGER.info(f"✅ Detection results successfully written to SQL table '{table_name}' in database '{db_path}'.")
 
 
 class Boxes(BaseTensor):
@@ -1217,369 +774,6 @@ class Boxes(BaseTensor):
         xywh[..., [0, 2]] /= self.orig_shape[1]
         xywh[..., [1, 3]] /= self.orig_shape[0]
         return xywh
-
-
-class Masks(BaseTensor):
-    """
-    A class for storing and manipulating detection masks.
-
-    This class extends BaseTensor and provides functionality for handling segmentation masks,
-    including methods for converting between pixel and normalized coordinates.
-
-    Attributes:
-        data (torch.Tensor | numpy.ndarray): The raw tensor or array containing mask data.
-        orig_shape (tuple): Original image shape in (height, width) format.
-        xy (List[numpy.ndarray]): A list of segments in pixel coordinates.
-        xyn (List[numpy.ndarray]): A list of normalized segments.
-
-    Methods:
-        cpu(): Returns a copy of the Masks object with the mask tensor on CPU memory.
-        numpy(): Returns a copy of the Masks object with the mask tensor as a numpy array.
-        cuda(): Returns a copy of the Masks object with the mask tensor on GPU memory.
-        to(*args, **kwargs): Returns a copy of the Masks object with the mask tensor on specified device and dtype.
-
-    Examples:
-        >>> masks_data = torch.rand(1, 160, 160)
-        >>> orig_shape = (720, 1280)
-        >>> masks = Masks(masks_data, orig_shape)
-        >>> pixel_coords = masks.xy
-        >>> normalized_coords = masks.xyn
-    """
-
-    def __init__(self, masks, orig_shape) -> None:
-        """
-        Initialize the Masks class with detection mask data and the original image shape.
-
-        Args:
-            masks (torch.Tensor | np.ndarray): Detection masks with shape (num_masks, height, width).
-            orig_shape (tuple): The original image shape as (height, width). Used for normalization.
-
-        Examples:
-            >>> import torch
-            >>> from ultralytics.engine.results import Masks
-            >>> masks = torch.rand(10, 160, 160)  # 10 masks of 160x160 resolution
-            >>> orig_shape = (720, 1280)  # Original image shape
-            >>> mask_obj = Masks(masks, orig_shape)
-        """
-        if masks.ndim == 2:
-            masks = masks[None, :]
-        super().__init__(masks, orig_shape)
-
-    @property
-    @lru_cache(maxsize=1)
-    def xyn(self):
-        """
-        Returns normalized xy-coordinates of the segmentation masks.
-
-        This property calculates and caches the normalized xy-coordinates of the segmentation masks. The coordinates
-        are normalized relative to the original image shape.
-
-        Returns:
-            (List[numpy.ndarray]): A list of numpy arrays, where each array contains the normalized xy-coordinates
-                of a single segmentation mask. Each array has shape (N, 2), where N is the number of points in the
-                mask contour.
-
-        Examples:
-            >>> results = model("image.jpg")
-            >>> masks = results[0].masks
-            >>> normalized_coords = masks.xyn
-            >>> print(normalized_coords[0])  # Normalized coordinates of the first mask
-        """
-        return [
-            ops.scale_coords(self.data.shape[1:], x, self.orig_shape, normalize=True)
-            for x in ops.masks2segments(self.data)
-        ]
-
-    @property
-    @lru_cache(maxsize=1)
-    def xy(self):
-        """
-        Returns the [x, y] pixel coordinates for each segment in the mask tensor.
-
-        This property calculates and returns a list of pixel coordinates for each segmentation mask in the
-        Masks object. The coordinates are scaled to match the original image dimensions.
-
-        Returns:
-            (List[numpy.ndarray]): A list of numpy arrays, where each array contains the [x, y] pixel
-                coordinates for a single segmentation mask. Each array has shape (N, 2), where N is the
-                number of points in the segment.
-
-        Examples:
-            >>> results = model("image.jpg")
-            >>> masks = results[0].masks
-            >>> xy_coords = masks.xy
-            >>> print(len(xy_coords))  # Number of masks
-            >>> print(xy_coords[0].shape)  # Shape of first mask's coordinates
-        """
-        return [
-            ops.scale_coords(self.data.shape[1:], x, self.orig_shape, normalize=False)
-            for x in ops.masks2segments(self.data)
-        ]
-
-
-class Keypoints(BaseTensor):
-    """
-    A class for storing and manipulating detection keypoints.
-
-    This class encapsulates functionality for handling keypoint data, including coordinate manipulation,
-    normalization, and confidence values.
-
-    Attributes:
-        data (torch.Tensor): The raw tensor containing keypoint data.
-        orig_shape (Tuple[int, int]): The original image dimensions (height, width).
-        has_visible (bool): Indicates whether visibility information is available for keypoints.
-        xy (torch.Tensor): Keypoint coordinates in [x, y] format.
-        xyn (torch.Tensor): Normalized keypoint coordinates in [x, y] format, relative to orig_shape.
-        conf (torch.Tensor): Confidence values for each keypoint, if available.
-
-    Methods:
-        cpu(): Returns a copy of the keypoints tensor on CPU memory.
-        numpy(): Returns a copy of the keypoints tensor as a numpy array.
-        cuda(): Returns a copy of the keypoints tensor on GPU memory.
-        to(*args, **kwargs): Returns a copy of the keypoints tensor with specified device and dtype.
-
-    Examples:
-        >>> import torch
-        >>> from ultralytics.engine.results import Keypoints
-        >>> keypoints_data = torch.rand(1, 17, 3)  # 1 detection, 17 keypoints, (x, y, conf)
-        >>> orig_shape = (480, 640)  # Original image shape (height, width)
-        >>> keypoints = Keypoints(keypoints_data, orig_shape)
-        >>> print(keypoints.xy.shape)  # Access xy coordinates
-        >>> print(keypoints.conf)  # Access confidence values
-        >>> keypoints_cpu = keypoints.cpu()  # Move keypoints to CPU
-    """
-
-    @smart_inference_mode()  # avoid keypoints < conf in-place error
-    def __init__(self, keypoints, orig_shape) -> None:
-        """
-        Initializes the Keypoints object with detection keypoints and original image dimensions.
-
-        This method processes the input keypoints tensor, handling both 2D and 3D formats. For 3D tensors
-        (x, y, confidence), it masks out low-confidence keypoints by setting their coordinates to zero.
-
-        Args:
-            keypoints (torch.Tensor): A tensor containing keypoint data. Shape can be either:
-                - (num_objects, num_keypoints, 2) for x, y coordinates only
-                - (num_objects, num_keypoints, 3) for x, y coordinates and confidence scores
-            orig_shape (Tuple[int, int]): The original image dimensions (height, width).
-
-        Examples:
-            >>> kpts = torch.rand(1, 17, 3)  # 1 object, 17 keypoints (COCO format), x,y,conf
-            >>> orig_shape = (720, 1280)  # Original image height, width
-            >>> keypoints = Keypoints(kpts, orig_shape)
-        """
-        if keypoints.ndim == 2:
-            keypoints = keypoints[None, :]
-        if keypoints.shape[2] == 3:  # x, y, conf
-            mask = keypoints[..., 2] < 0.5  # points with conf < 0.5 (not visible)
-            keypoints[..., :2][mask] = 0
-        super().__init__(keypoints, orig_shape)
-        self.has_visible = self.data.shape[-1] == 3
-
-    @property
-    @lru_cache(maxsize=1)
-    def xy(self):
-        """
-        Returns x, y coordinates of keypoints.
-
-        Returns:
-            (torch.Tensor): A tensor containing the x, y coordinates of keypoints with shape (N, K, 2), where N is
-                the number of detections and K is the number of keypoints per detection.
-
-        Examples:
-            >>> results = model("image.jpg")
-            >>> keypoints = results[0].keypoints
-            >>> xy = keypoints.xy
-            >>> print(xy.shape)  # (N, K, 2)
-            >>> print(xy[0])  # x, y coordinates of keypoints for first detection
-
-        Notes:
-            - The returned coordinates are in pixel units relative to the original image dimensions.
-            - If keypoints were initialized with confidence values, only keypoints with confidence >= 0.5 are returned.
-            - This property uses LRU caching to improve performance on repeated access.
-        """
-        return self.data[..., :2]
-
-    @property
-    @lru_cache(maxsize=1)
-    def xyn(self):
-        """
-        Returns normalized coordinates (x, y) of keypoints relative to the original image size.
-
-        Returns:
-            (torch.Tensor | numpy.ndarray): A tensor or array of shape (N, K, 2) containing normalized keypoint
-                coordinates, where N is the number of instances, K is the number of keypoints, and the last
-                dimension contains [x, y] values in the range [0, 1].
-
-        Examples:
-            >>> keypoints = Keypoints(torch.rand(1, 17, 2), orig_shape=(480, 640))
-            >>> normalized_kpts = keypoints.xyn
-            >>> print(normalized_kpts.shape)
-            torch.Size([1, 17, 2])
-        """
-        xy = self.xy.clone() if isinstance(self.xy, torch.Tensor) else np.copy(self.xy)
-        xy[..., 0] /= self.orig_shape[1]
-        xy[..., 1] /= self.orig_shape[0]
-        return xy
-
-    @property
-    @lru_cache(maxsize=1)
-    def conf(self):
-        """
-        Returns confidence values for each keypoint.
-
-        Returns:
-            (torch.Tensor | None): A tensor containing confidence scores for each keypoint if available,
-                otherwise None. Shape is (num_detections, num_keypoints) for batched data or (num_keypoints,)
-                for single detection.
-
-        Examples:
-            >>> keypoints = Keypoints(torch.rand(1, 17, 3), orig_shape=(640, 640))  # 1 detection, 17 keypoints
-            >>> conf = keypoints.conf
-            >>> print(conf.shape)  # torch.Size([1, 17])
-        """
-        return self.data[..., 2] if self.has_visible else None
-
-
-class Probs(BaseTensor):
-    """
-    A class for storing and manipulating classification probabilities.
-
-    This class extends BaseTensor and provides methods for accessing and manipulating
-    classification probabilities, including top-1 and top-5 predictions.
-
-    Attributes:
-        data (torch.Tensor | numpy.ndarray): The raw tensor or array containing classification probabilities.
-        orig_shape (tuple | None): The original image shape as (height, width). Not used in this class.
-        top1 (int): Index of the class with the highest probability.
-        top5 (List[int]): Indices of the top 5 classes by probability.
-        top1conf (torch.Tensor | numpy.ndarray): Confidence score of the top 1 class.
-        top5conf (torch.Tensor | numpy.ndarray): Confidence scores of the top 5 classes.
-
-    Methods:
-        cpu(): Returns a copy of the probabilities tensor on CPU memory.
-        numpy(): Returns a copy of the probabilities tensor as a numpy array.
-        cuda(): Returns a copy of the probabilities tensor on GPU memory.
-        to(*args, **kwargs): Returns a copy of the probabilities tensor with specified device and dtype.
-
-    Examples:
-        >>> probs = torch.tensor([0.1, 0.3, 0.6])
-        >>> p = Probs(probs)
-        >>> print(p.top1)
-        2
-        >>> print(p.top5)
-        [2, 1, 0]
-        >>> print(p.top1conf)
-        tensor(0.6000)
-        >>> print(p.top5conf)
-        tensor([0.6000, 0.3000, 0.1000])
-    """
-
-    def __init__(self, probs, orig_shape=None) -> None:
-        """
-        Initialize the Probs class with classification probabilities.
-
-        This class stores and manages classification probabilities, providing easy access to top predictions and their
-        confidences.
-
-        Args:
-            probs (torch.Tensor | np.ndarray): A 1D tensor or array of classification probabilities.
-            orig_shape (tuple | None): The original image shape as (height, width). Not used in this class but kept for
-                consistency with other result classes.
-
-        Attributes:
-            data (torch.Tensor | np.ndarray): The raw tensor or array containing classification probabilities.
-            top1 (int): Index of the top 1 class.
-            top5 (List[int]): Indices of the top 5 classes.
-            top1conf (torch.Tensor | np.ndarray): Confidence of the top 1 class.
-            top5conf (torch.Tensor | np.ndarray): Confidences of the top 5 classes.
-
-        Examples:
-            >>> import torch
-            >>> probs = torch.tensor([0.1, 0.3, 0.2, 0.4])
-            >>> p = Probs(probs)
-            >>> print(p.top1)
-            3
-            >>> print(p.top1conf)
-            tensor(0.4000)
-            >>> print(p.top5)
-            [3, 1, 2, 0]
-        """
-        super().__init__(probs, orig_shape)
-
-    @property
-    @lru_cache(maxsize=1)
-    def top1(self):
-        """
-        Returns the index of the class with the highest probability.
-
-        Returns:
-            (int): Index of the class with the highest probability.
-
-        Examples:
-            >>> probs = Probs(torch.tensor([0.1, 0.3, 0.6]))
-            >>> probs.top1
-            2
-        """
-        return int(self.data.argmax())
-
-    @property
-    @lru_cache(maxsize=1)
-    def top5(self):
-        """
-        Returns the indices of the top 5 class probabilities.
-
-        Returns:
-            (List[int]): A list containing the indices of the top 5 class probabilities, sorted in descending order.
-
-        Examples:
-            >>> probs = Probs(torch.tensor([0.1, 0.2, 0.3, 0.4, 0.5]))
-            >>> print(probs.top5)
-            [4, 3, 2, 1, 0]
-        """
-        return (-self.data).argsort(0)[:5].tolist()  # this way works with both torch and numpy.
-
-    @property
-    @lru_cache(maxsize=1)
-    def top1conf(self):
-        """
-        Returns the confidence score of the highest probability class.
-
-        This property retrieves the confidence score (probability) of the class with the highest predicted probability
-        from the classification results.
-
-        Returns:
-            (torch.Tensor | numpy.ndarray): A tensor containing the confidence score of the top 1 class.
-
-        Examples:
-            >>> results = model("image.jpg")  # classify an image
-            >>> probs = results[0].probs  # get classification probabilities
-            >>> top1_confidence = probs.top1conf  # get confidence of top 1 class
-            >>> print(f"Top 1 class confidence: {top1_confidence.item():.4f}")
-        """
-        return self.data[self.top1]
-
-    @property
-    @lru_cache(maxsize=1)
-    def top5conf(self):
-        """
-        Returns confidence scores for the top 5 classification predictions.
-
-        This property retrieves the confidence scores corresponding to the top 5 class probabilities
-        predicted by the model. It provides a quick way to access the most likely class predictions
-        along with their associated confidence levels.
-
-        Returns:
-            (torch.Tensor | numpy.ndarray): A tensor or array containing the confidence scores for the
-                top 5 predicted classes, sorted in descending order of probability.
-
-        Examples:
-            >>> results = model("image.jpg")
-            >>> probs = results[0].probs
-            >>> top5_conf = probs.top5conf
-            >>> print(top5_conf)  # Prints confidence scores for top 5 classes
-        """
-        return self.data[self.top5]
 
 
 class OBB(BaseTensor):
