@@ -91,11 +91,9 @@ class DetectionTrainer(BaseTrainer):
         return model
 
     def get_validator(self):
-        """Returns a DetectionValidator for YOLO model validation."""
+        """精简版已移除 Validator，仅初始化损失名称。"""
         self.loss_names = "box_loss", "cls_loss", "dfl_loss"
-        return yolo.detect.DetectionValidator(
-            self.test_loader, save_dir=self.save_dir, args=copy(self.args), _callbacks=self.callbacks
-        )
+        return None
 
     def label_loss_items(self, loss_items=None, prefix="train"):
         """
@@ -143,8 +141,5 @@ class DetectionTrainer(BaseTrainer):
         plot_labels(boxes, cls.squeeze(), names=self.data["names"], save_dir=self.save_dir, on_plot=self.on_plot)
 
     def auto_batch(self):
-        """Get batch size by calculating memory occupation of model."""
-        train_dataset = self.build_dataset(self.trainset, mode="train", batch=16)
-        # 4 for mosaic augmentation
-        max_num_obj = max(len(label["cls"]) for label in train_dataset.labels) * 4
-        return super().auto_batch(max_num_obj)
+        """精简版禁用自动探测 batch，直接返回设定值。"""
+        return self.batch_size

@@ -494,12 +494,7 @@ class AutoBackend(nn.Module):
 
         # Any other format (unsupported)
         else:
-            from ultralytics.engine.exporter import export_formats
-
-            raise TypeError(
-                f"model='{w}' is not a supported model format. Ultralytics supports: {export_formats()['Format']}\n"
-                f"See https://docs.ultralytics.com/modes/predict for help."
-            )
+            raise TypeError(f"model='{w}' 不受支持，精简版仅支持 PyTorch (*.pt) 模型。")
 
         # Load external metadata YAML
         if isinstance(metadata, (str, Path)) and Path(metadata).exists():
@@ -784,21 +779,7 @@ class AutoBackend(nn.Module):
             >>> model = AutoBackend(weights="path/to/model.onnx")
             >>> model_type = model._model_type()  # returns "onnx"
         """
-        from ultralytics.engine.exporter import export_formats
-
-        sf = export_formats()["Suffix"]  # export suffixes
-        if not is_url(p) and not isinstance(p, str):
-            check_suffix(p, sf)  # checks
+        # 精简版仅支持 PyTorch (*.pt)，按原有返回长度占位以兼容初始化逻辑
         name = Path(p).name
-        types = [s in name for s in sf]
-        types[5] |= name.endswith(".mlmodel")  # retain support for older Apple CoreML *.mlmodel formats
-        types[8] &= not types[9]  # tflite &= not edgetpu
-        if any(types):
-            triton = False
-        else:
-            from urllib.parse import urlsplit
-
-            url = urlsplit(p)
-            triton = bool(url.netloc) and bool(url.path) and url.scheme in {"http", "grpc"}
-
-        return types + [triton]
+        pt = name.endswith((".pt", ".pth"))
+        return [pt] + [False] * 16
