@@ -262,46 +262,8 @@ def check_version(
     return result
 
 
-def check_latest_pypi_version(package_name="ultralytics"):
-    """
-    Returns the latest version of a PyPI package without downloading or installing it.
-
-    Args:
-        package_name (str): The name of the package to find the latest version for.
-
-    Returns:
-        (str): The latest version of the package.
-    """
-    try:
-        requests.packages.urllib3.disable_warnings()  # Disable the InsecureRequestWarning
-        response = requests.get(f"https://pypi.org/pypi/{package_name}/json", timeout=3)
-        if response.status_code == 200:
-            return response.json()["info"]["version"]
-    except Exception:
-        return None
 
 
-def check_pip_update_available():
-    """
-    Checks if a new version of the ultralytics package is available on PyPI.
-
-    Returns:
-        (bool): True if an update is available, False otherwise.
-    """
-    if ONLINE and IS_PIP_PACKAGE:
-        try:
-            from ultralytics import __version__
-
-            latest = check_latest_pypi_version()
-            if check_version(__version__, f"<{latest}"):  # check if current version is < latest version
-                LOGGER.info(
-                    f"New https://pypi.org/project/ultralytics/{latest} available 😃 "
-                    f"Update with 'pip install -U ultralytics'"
-                )
-                return True
-        except Exception:
-            pass
-    return False
 
 
 @ThreadingLocked()
@@ -530,21 +492,6 @@ def check_yaml(file, suffix=(".yaml", ".yml"), hard=True):
     return check_file(file, suffix, hard=hard)
 
 
-def check_is_path_safe(basedir, path):
-    """
-    Check if the resolved path is under the intended directory to prevent path traversal.
-
-    Args:
-        basedir (Path | str): The intended directory.
-        path (Path | str): The path to check.
-
-    Returns:
-        (bool): True if the path is safe, False otherwise.
-    """
-    base_dir_resolved = Path(basedir).resolve()
-    path_resolved = Path(path).resolve()
-
-    return path_resolved.exists() and path_resolved.parts[: len(base_dir_resolved.parts)] == base_dir_resolved.parts
 
 
 def check_imshow(warn=False):
@@ -725,12 +672,6 @@ def check_amp(model):
     return True
 
 
-def git_describe(path=ROOT):  # path must be a directory
-    """Return human-readable git description, i.e. v5.0-5-g3e25f1e https://git-scm.com/docs/git-describe."""
-    try:
-        return subprocess.check_output(f"git -C {path} describe --tags --long --always", shell=True).decode()[:-1]
-    except Exception:
-        return ""
 
 
 def print_args(args: Optional[dict] = None, show_file=True, show_func=False):
@@ -753,64 +694,12 @@ def print_args(args: Optional[dict] = None, show_file=True, show_func=False):
     LOGGER.info(colorstr(s) + ", ".join(f"{k}={strip_auth(v)}" for k, v in args.items()))
 
 
-def cuda_device_count() -> int:
-    """
-    Get the number of NVIDIA GPUs available in the environment.
-
-    Returns:
-        (int): The number of NVIDIA GPUs available.
-    """
-    try:
-        # Run the nvidia-smi command and capture its output
-        output = subprocess.check_output(
-            ["nvidia-smi", "--query-gpu=count", "--format=csv,noheader,nounits"], encoding="utf-8"
-        )
-
-        # Take the first line and strip any leading/trailing white space
-        first_line = output.strip().split("\n")[0]
-
-        return int(first_line)
-    except (subprocess.CalledProcessError, FileNotFoundError, ValueError):
-        # If the command fails, nvidia-smi is not found, or output is not an integer, assume no GPUs are available
-        return 0
 
 
-def cuda_is_available() -> bool:
-    """
-    Check if CUDA is available in the environment.
-
-    Returns:
-        (bool): True if one or more NVIDIA GPUs are available, False otherwise.
-    """
-    return cuda_device_count() > 0
 
 
-def is_rockchip():
-    """Check if the current environment is running on a Rockchip SoC."""
-    if LINUX and ARM64:
-        try:
-            with open("/proc/device-tree/compatible") as f:
-                dev_str = f.read()
-                *_, soc = dev_str.split(",")
-                if soc.replace("\x00", "") in RKNN_CHIPS:
-                    return True
-        except OSError:
-            return False
-    else:
-        return False
 
 
-def is_sudo_available() -> bool:
-    """
-    Check if the sudo command is available in the environment.
-
-    Returns:
-        (bool): True if the sudo command is available, False otherwise.
-    """
-    if WINDOWS:
-        return False
-    cmd = "sudo --version"
-    return subprocess.run(cmd, shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
 
 
 # Run checks and define constants
