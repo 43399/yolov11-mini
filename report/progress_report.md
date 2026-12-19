@@ -31,6 +31,26 @@
 
 > 注：同时移除了仓库外围 `docs/`、`docker/`、`examples/`、`tests/`、`.github/` 等非运行文件，仓库累计净删减超 **10.5 万行**。
 
+### 2.1 从宏观框架到微观代码：7 大模块演进可视化
+![模块级代码演进图](./ppt_assets/chart_module_evolution.png)
+
+### 2.2 四轮渐进裁剪拆解：每一步的「变化 · 影响 · 作用」
+
+| 演进阶段（由大到小） | 变化：具体删改了什么 | 影响：对代码结构 / 接口的改变 | 作用：带来的工程与架构收益 | 关键模块行数变化 |
+| :--- | :--- | :--- | :--- | :--- |
+| **第 1 轮 · `v0.2`<br/>【宏观框架级】** | 整目录删除 `hub` / `solutions` / `trackers`、非 YOLO11 模型（SAM / FastSAM / RTDETR / NAS / World）、`classify/pose/segment`、`validator/exporter/tuner` 及 9 个第三方日志回调 | `Model` 仅保留 `train/predict` 入口；`BaseTrainer` 去除 `validator` 依赖并改按 `-train_loss` 选 `best.pt`；解除启动时对 `solutions` 配置的隐式依赖 | 剥离所有业务外围与多模型包袱，显露出纯 YOLO11 Detect/OBB 骨架；OBB 2-epoch 训练耗时由 16.5s 降至 3.1s，冷启动 `import` 明显提速 | `hub/sol/track`: 5,058→0<br/>`models`: 11,575→348 (-97%)<br/>`engine`: 6,451→3,947 |
+| **第 2 轮 · `v0.3`<br/>【推理链路级】** | 原位精简 `autobackend.py`（785→156行）、`loaders.py`（658→88行）、`build.py`、`predictor.py` 与 `results.py`（删 `Masks`/`Keypoints`/`Probs` 及多格式导出） | 推理后端严格收口为仅支持 PyTorch (`*.pt` / `nn.Module`)；输入源严格收口为仅支持单图与图片文件夹；非法源/非 PT 权重直接抛 `TypeError` 拦截 | 极简打通「图像→预处理→PyTorch 前向→NMS→Boxes/OBB」推理主干，彻底切断对 ONNX / TRT / 视频流等外部依赖，阅读成本大降 | `nn`: 5,042→4,418<br/>`data`: 5,237→4,571<br/>`engine`: 3,947→3,073 |
+| **第 3 轮 · `v0.4`<br/>【算子/损失级】** | 删除 `nn/modules/transformer`、`activation`、`utils`；AST 原位抽取 YOLO11 15 个核心算子；`tasks.py` 仅留 Detect/OBBModel；`loss/metrics/dataset/augment` 剔除非 Detect/OBB 类 | `nn/` 目录再降 66%；`metrics.py` 从 1,286 行压至 223 行仅留框与旋转框 IoU/ProbIoU；保留原包路径，官方 `.pt` 权重零修改直读 | 精准提炼出 YOLO11 核心算法本质（15 个算子 + `v8DetectionLoss`/`v8OBBLoss`），成为后续魔改 Backbone / Neck / Loss 的清晰底座 | `nn`: 4,418→1,499 (-66%)<br/>`utils`: 9,232→7,732<br/>`data`: 4,571→3,759 |
+| **第 4 轮 · `v0.5`<br/>【微观函数级】** | 编写 AST 全仓库可达性扫描脚本，清理 `ops.py`（掩码/关键点）、`plotting.py`（Annotator 16 个死方法）、`data/utils.py`（`HUBDatasetStats`）、`checks/cfg/torch_utils` | 清除全部跨文件零引用的孤立函数与冗余 CLI 子命令；`cfg.TASKS` 收紧为 `{detect, obb}`、`cfg.MODES` 收紧为 `{train, predict}` | 用静态程序分析替代人工肉眼猜测实现“零误删”收口；抽查任意源码文件均干净清爽，无历史残留分支 | `utils`: 7,732→6,663<br/>`data`: 3,759→3,466<br/>`cfg`: 1,042→756 |
+
+### 2.3 终极总验收结果（`tests_verify/run_final_audit.py`）
+- **(1a) 无关目录与模型删除检查**：PASS — 15 项关键无关目录/文件全部清除，0 残留
+- **(1b) 任务注册与配置收紧**：PASS — `task_map=['detect', 'obb']`, `cfg.TASKS=['detect', 'obb']`
+- **(2) 模式与接口约束**：PASS — `MODES=['predict', 'train']`，无 `val/export/track/benchmark/tune`
+- **(3) 输入源严格边界拦截**：PASS — 单图/文件夹通过；`webcam(0)` / `list` / `.mp4` / `.txt` / `url` / 不存在路径 6 类非法输入全部拦截
+- **(4) 纯 PyTorch 推理引擎校验**：PASS — 支持 `*.pt` 与 `nn.Module`；拒绝 `.onnx/.engine/.tflite/.torchscript/.mlpackage` 5 种非 PT 格式
+- **(5) 官方 COCO8/DOTA8 全链路回归对齐**：PASS — 4 链路推理误差 `0.0000` + 2-epoch 训练与重载推理闭环通过（**6/6 ALL CHECKS PASSED**）
+
 ---
 
 ## 三、精简后的核心架构图

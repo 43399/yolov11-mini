@@ -1,0 +1,114 @@
+[
+  {
+    "tag": "v0.0-baseline",
+    "total_files": 144,
+    "total_lines": 47110,
+    "mod_lines": {
+      "cfg & init": 1057,
+      "data": 6307,
+      "engine": 6451,
+      "hub/solutions/trackers": 5058,
+      "models": 11575,
+      "nn": 5061,
+      "utils": 11601
+    },
+    "mod_files": {
+      "cfg & init": 2,
+      "data": 10,
+      "engine": 8,
+      "hub/solutions/trackers": 28,
+      "models": 57,
+      "nn": 10,
+      "utils": 29
+    },
+    "label": "v0.0\n原版基线"
+  },
+  {
+    "tag": "v0.2-coarse-prune",
+    "total_files": 49,
+    "total_lines": 24848,
+    "mod_lines": {
+      "cfg & init": 1042,
+      "data": 5237,
+      "engine": 3947,
+      "models": 348,
+      "nn": 5042,
+      "utils": 9232
+    },
+    "mod_files": {
+      "cfg & init": 2,
+      "data": 7,
+      "engine": 5,
+      "models": 9,
+      "nn": 10,
+      "utils": 16
+    },
+    "label": "v0.2\n框架级裁剪"
+  },
+  {
+    "tag": "v0.3-infer-prune",
+    "total_files": 49,
+    "total_lines": 22684,
+    "mod_lines": {
+      "cfg & init": 1042,
+      "data": 4571,
+      "engine": 3073,
+      "models": 348,
+      "nn": 4418,
+      "utils": 9232
+    },
+    "mod_files": {
+      "cfg & init": 2,
+      "data": 7,
+      "engine": 5,
+      "models": 9,
+      "nn": 10,
+      "utils": 16
+    },
+    "label": "v0.3\n推理链瘦身"
+  },
+  {
+    "tag": "v0.4-core-prune",
+    "total_files": 46,
+    "total_lines": 17453,
+    "mod_lines": {
+      "cfg & init": 1042,
+      "data": 3759,
+      "engine": 3073,
+      "models": 348,
+      "nn": 1499,
+      "utils": 7732
+    },
+    "mod_files": {
+      "cfg & init": 2,
+      "data": 7,
+      "engine": 5,
+      "models": 9,
+      "nn": 7,
+      "utils": 16
+    },
+    "label": "v0.4\n模型/损失精简"
+  },
+  {
+    "tag": "v0.5-utils-prune",
+    "total_files": 46,
+    "total_lines": 15805,
+    "mod_lines": {
+      "cfg & init": 756,
+      "data": 3466,
+      "engine": 3073,
+      "models": 348,
+      "nn": 1499,
+      "utils": 6663
+    },
+    "mod_files": {
+      "cfg & init": 2,
+      "data": 7,
+      "engine": 5,
+      "models": 9,
+      "nn": 7,
+      "utils": 16
+    },
+    "label": "v0.5\nAST死代码清理"
+  }
+]
