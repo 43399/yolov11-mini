@@ -9,12 +9,12 @@
 ## 第一部分：自己动手验证怎么跑程序？
 
 > **前提注意（防“串包”铁律）**：如果你电脑的 Python 环境（`site-packages`）里曾经 `pip install ultralytics` 过原版包，直接运行 `import ultralytics` 可能会误加载系统原版！  
-> **正确做法**：始终 `cd D:\PythonProject\ChuangXinBan\yolov11-mini` 后在该目录下运行（或在脚本开头写 `sys.path.insert(0, r"D:\PythonProject\ChuangXinBan\yolov11-mini")`），并打印 `ultralytics.__file__` 确认路径落在 `yolov11-mini` 内。
+> **正确做法**：始终 `cd D:\PythonProject\ChuangXinBan\yolo11_simplify_task\yolov11-mini` 后在该目录下运行（或在脚本开头写 `sys.path.insert(0, r"D:\PythonProject\ChuangXinBan\yolo11_simplify_task\yolov11-mini")`），并打印 `ultralytics.__file__` 确认路径落在 `yolov11-mini` 内。
 
 ### 1. 一键跑完 6 项终极总验收（最推荐，现场演示首选）
 
 ```powershell
-cd D:\PythonProject\ChuangXinBan\yolov11-mini
+cd D:\PythonProject\ChuangXinBan\yolo11_simplify_task\yolov11-mini
 python tests_verify/run_final_audit.py
 ```
 
@@ -35,24 +35,24 @@ python tests_verify/run_final_audit.py
 如果你想自己亲手把原版也重新跑一遍再和精简版比对：
 
 ```powershell
-cd D:\PythonProject\ChuangXinBan\yolov11-mini
+cd D:\PythonProject\ChuangXinBan\yolo11_simplify_task\yolov11-mini
 
 # Step A：在原版 ultralytics-8.3.85 上重跑黄金基线（刷新 golden_baseline.json）
-python tests_verify/run_regression.py --target D:\PythonProject\ChuangXinBan\ultralytics-8.3.85 --mode baseline --device 0
+python tests_verify/run_regression.py --target D:\PythonProject\ChuangXinBan\yolo11_simplify_task\ultralytics-8.3.85 --mode baseline --device 0
 
 # Step B：在精简版 yolov11-mini 上跑验证并自动逐框对账
-python tests_verify/run_regression.py --target D:\PythonProject\ChuangXinBan\yolov11-mini --mode verify --device 0
+python tests_verify/run_regression.py --target D:\PythonProject\ChuangXinBan\yolo11_simplify_task\yolov11-mini --mode verify --device 0
 ```
 
 ---
 
 ### 3. 自己手动测 `predict`（单图 / 文件夹）与 `train`（Detect / OBB）
 
-在 `D:\PythonProject\ChuangXinBan\yolov11-mini` 目录下直接运行下面任意一段 Python 命令即可亲眼看到结果：
+在 `D:\PythonProject\ChuangXinBan\yolo11_simplify_task\yolov11-mini` 目录下直接运行下面任意一段 Python 命令即可亲眼看到结果：
 
 #### （1）Detect 推理（单张图片 + 图片文件夹，保存画框结果图）
 ```powershell
-cd D:\PythonProject\ChuangXinBan\yolov11-mini
+cd D:\PythonProject\ChuangXinBan\yolo11_simplify_task\yolov11-mini
 python -c "
 import ultralytics
 from ultralytics import YOLO
@@ -73,7 +73,7 @@ print('文件夹每图框数:', [len(r.boxes) for r in res_dir])
 
 #### （2）OBB 旋转框推理（单张航拍图 + 航拍文件夹）
 ```powershell
-cd D:\PythonProject\ChuangXinBan\yolov11-mini
+cd D:\PythonProject\ChuangXinBan\yolo11_simplify_task\yolov11-mini
 python -c "
 from ultralytics import YOLO
 
@@ -91,7 +91,7 @@ print('文件夹每图旋转框数:', [len(r.obb) for r in r_dir])
 
 #### （3）Detect & OBB 手动训练（`train`，以 3 epochs 为例）
 ```powershell
-cd D:\PythonProject\ChuangXinBan\yolov11-mini
+cd D:\PythonProject\ChuangXinBan\yolo11_simplify_task\yolov11-mini
 python -c "
 from ultralytics import YOLO
 
@@ -115,7 +115,7 @@ YOLO('ultralytics/cfg/models/11/yolo11-obb.yaml').train(
 ### 4. 在 Git 中亲自查看每一轮代码究竟改了什么
 
 ```powershell
-cd D:\PythonProject\ChuangXinBan\yolov11-mini
+cd D:\PythonProject\ChuangXinBan\yolo11_simplify_task\yolov11-mini
 
 # 查看所有迭代里程碑
 git log --oneline --decorate

@@ -16,7 +16,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-ROOT = Path(r"D:\PythonProject\ChuangXinBan\yolov11-mini")
+ROOT = Path(__file__).resolve().parent.parent
 os.environ["YOLO_CONFIG_DIR"] = str(ROOT / "tests_verify" / "config")
 os.environ["ULTRALYTICS_AUTOINSTALL"] = "false"
 sys.path.insert(0, str(ROOT))
