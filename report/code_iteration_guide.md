@@ -267,6 +267,25 @@ git diff v0.2-coarse-prune v0.3-infer-prune -- ultralytics/nn/autobackend.py
 
 ---
 
+### 第 5 轮代码迭代：`v1.0-deep-prune`（方法内残留分支深度纯减法）
+
+> **体量变化**：`46` 文件；`15,805 → 14,727` 行（单轮 **-1,078 行**，累计 **-68.7%**）  
+> **核心原则**：严格遵守“只对代码或结构做原位删减、不重构、不删原版注释刷数字”
+
+1. **`data/augment.py`（-489 行）与 `data/utils.py`（-132 行）**：
+   - 删除零引用的 `BaseTransform`（118 行）、实例分割用的 `CopyPaste`（101 行）和第三方包装类 `Albumentations`（191 行）；
+   - 在 `Format` 中精准删除分割掩码栅格化 `_format_segments()` 与 `return_mask` / `return_keypoint` 分支（**特别保留了 OBB 所需的 8 点 `instances.segments` 仿射变换**）；
+   - 级联清理 `data/utils.py` 中变为零引用的 `polygon2mask`、`polygons2masks`、`polygons2masks_overlap`、`check_cls_dataset`。
+2. **`utils/files.py`（-147 行）、`utils/__init__.py`（-79 行）、`utils/downloads.py`（-116 行）、`utils/plotting.py`（-76 行）**：
+   - AST 扫描删除 `files.py` 中 6 个死函数与 `utils/__init__.py` 中 6 个死函数；
+   - 删除 `downloads.py` 中 Google Drive 解析、磁盘空间检查与 GitHub API 查 release 分支；
+   - 删除 `plotting.py` 中 `Annotator.circle_label` / `text_label` 两个零引用方法。
+3. **`cfg/__init__.py`（-39 行）**：
+   - 清除 `entrypoint()` 中残留的 `RTDETR`/`FastSAM`/`SAM` 分支、`hub`/`solutions`/`settings`/`copy-cfg` 快捷命令以及 `export`/`track`/`val` 分支。
+4. **验收结果**：6/6 终极总验收全部 PASS，官方 `COCO8` / `DOTA8` 四链路数值回归误差保持 `0.0000`。
+
+---
+
 ### 阶段收尾：`v0.6 → v0.9`（严谨验证升级与汇报归档）
 
 这 4 个提交未改动一行 `ultralytics/` 源码，专门用于完善验证严谨性与汇报产出：

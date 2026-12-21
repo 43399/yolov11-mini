@@ -27,7 +27,8 @@
 | `v0.2-coarse-prune` | 第一刀：整目录删无关任务/模型/回调/`validator` | 49 | 24,848 | -47.3% | 5.576 s | ALL PASS (`0.0000`) |
 | `v0.3-infer-prune` | 推理链路原位瘦身（纯 PyTorch + 单图/文件夹） | 49 | 22,684 | -51.8% | 5.452 s | ALL PASS (`0.0000`) |
 | `v0.4-core-prune` | 模型/算子/损失/指标/数据集仅留 YOLO11 Detect & OBB | 46 | 17,453 | -63.0% | 5.484 s | ALL PASS (`0.0000`) |
-| **`v0.5-utils-prune`** | **AST 可达性扫描清理外围工具库不可达死代码** | **46** | **15,805** | **-66.5%** | **5.396 s** | **ALL PASS (`0.0000`)** |
+| `v0.5-utils-prune` | AST 可达性扫描清理外围工具库不可达死代码 | 46 | 15,805 | -66.5% | 5.396 s | ALL PASS (`0.0000`) |
+| **`v1.0-deep-prune`** | **方法内深度纯减法（augment/data.utils/files/utils/downloads/plotting/cfg）** | **46** | **14,727** | **-68.7%** | **5.519 s** | **ALL PASS (`0.0000`)** |
 
 > 注：同时移除了仓库外围 `docs/`、`docker/`、`examples/`、`tests/`、`.github/` 等非运行文件，仓库累计净删减超 **10.5 万行**。
 
@@ -42,6 +43,7 @@
 | **第 2 轮 · `v0.3`<br/>【推理链路级】** | 原位精简 `autobackend.py`（785→156行）、`loaders.py`（658→88行）、`build.py`、`predictor.py` 与 `results.py`（删 `Masks`/`Keypoints`/`Probs` 及多格式导出） | 推理后端严格收口为仅支持 PyTorch (`*.pt` / `nn.Module`)；输入源严格收口为仅支持单图与图片文件夹；非法源/非 PT 权重直接抛 `TypeError` 拦截 | 极简打通「图像→预处理→PyTorch 前向→NMS→Boxes/OBB」推理主干，彻底切断对 ONNX / TRT / 视频流等外部依赖，阅读成本大降 | `nn`: 5,042→4,418<br/>`data`: 5,237→4,571<br/>`engine`: 3,947→3,073 |
 | **第 3 轮 · `v0.4`<br/>【算子/损失级】** | 删除 `nn/modules/transformer`、`activation`、`utils`；AST 原位抽取 YOLO11 15 个核心算子；`tasks.py` 仅留 Detect/OBBModel；`loss/metrics/dataset/augment` 剔除非 Detect/OBB 类 | `nn/` 目录再降 66%；`metrics.py` 从 1,286 行压至 223 行仅留框与旋转框 IoU/ProbIoU；保留原包路径，官方 `.pt` 权重零修改直读 | 精准提炼出 YOLO11 核心算法本质（15 个算子 + `v8DetectionLoss`/`v8OBBLoss`），成为后续魔改 Backbone / Neck / Loss 的清晰底座 | `nn`: 4,418→1,499 (-66%)<br/>`utils`: 9,232→7,732<br/>`data`: 4,571→3,759 |
 | **第 4 轮 · `v0.5`<br/>【微观函数级】** | 编写 AST 全仓库可达性扫描脚本，清理 `ops.py`（掩码/关键点）、`plotting.py`（Annotator 16 个死方法）、`data/utils.py`（`HUBDatasetStats`）、`checks/cfg/torch_utils` | 清除全部跨文件零引用的孤立函数与冗余 CLI 子命令；`cfg.TASKS` 收紧为 `{detect, obb}`、`cfg.MODES` 收紧为 `{train, predict}` | 用静态程序分析替代人工肉眼猜测实现“零误删”收口；抽查任意源码文件均干净清爽，无历史残留分支 | `utils`: 7,732→6,663<br/>`data`: 3,759→3,466<br/>`cfg`: 1,042→756 |
+| **第 5 轮 · `v1.0`<br/>【方法内深度纯减法】** | 原位删除 `augment.py` 中 `BaseTransform`/`CopyPaste`/`Albumentations` 及 mask/keypoint 分支；清理 `data/utils.py` 级联死函数、`files.py` 6 死函数、`downloads.py` Google Drive 分支、`plotting.py` 死方法及 `cfg.entrypoint` 残留 `RTDETR/SAM/export` 分支 | 严格做到“只删减、不重构、不删原版注释”；保留 OBB 所需的 8 点 `segments` 仿射变换，清除全部残留非 Detect/OBB 方法内分支 | 总代码量进一步降至 14,727 行（-68.7%），且 6/6 终极总验收与官方 4 链路误差仍严格保持 `0.0000` | `data`: -621 行<br/>`utils`: -408 行<br/>`cfg`: -49 行 |
 
 ### 2.3 终极总验收结果（`tests_verify/run_final_audit.py`）
 - **(1a) 无关目录与模型删除检查**：PASS — 15 项关键无关目录/文件全部清除，0 残留

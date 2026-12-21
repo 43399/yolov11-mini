@@ -109,6 +109,28 @@
       "nn": 7,
       "utils": 16
     },
-    "label": "v0.5\nAST死代码清理"
+    "label": "v0.5\nAST死代码"
+  },
+  {
+    "tag": "v1.0-deep-prune",
+    "total_files": 46,
+    "total_lines": 14727,
+    "mod_lines": {
+      "cfg & init": 717,
+      "data": 2845,
+      "engine": 3073,
+      "models": 348,
+      "nn": 1499,
+      "utils": 6245
+    },
+    "mod_files": {
+      "cfg & init": 2,
+      "data": 7,
+      "engine": 5,
+      "models": 9,
+      "nn": 7,
+      "utils": 16
+    },
+    "label": "v1.0\n方法内深度减法"
   }
 ]
