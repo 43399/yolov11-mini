@@ -135,83 +135,8 @@ def unzip_file(file, path=None, exclude=(".DS_Store", "__MACOSX"), exist_ok=Fals
     return path  # return unzip dir
 
 
-def check_disk_space(url="https://ultralytics.com/assets/coco8.zip", path=Path.cwd(), sf=1.5, hard=True):
-    """
-    Check if there is sufficient disk space to download and store a file.
-
-    Args:
-        url (str, optional): The URL to the file. Defaults to 'https://ultralytics.com/assets/coco8.zip'.
-        path (str | Path, optional): The path or drive to check the available free space on.
-        sf (float, optional): Safety factor, the multiplier for the required free space. Defaults to 1.5.
-        hard (bool, optional): Whether to throw an error or not on insufficient disk space. Defaults to True.
-
-    Returns:
-        (bool): True if there is sufficient disk space, False otherwise.
-    """
-    try:
-        r = requests.head(url)  # response
-        assert r.status_code < 400, f"URL error for {url}: {r.status_code} {r.reason}"  # check response
-    except Exception:
-        return True  # requests issue, default to True
-
-    # Check file size
-    gib = 1 << 30  # bytes per GiB
-    data = int(r.headers.get("Content-Length", 0)) / gib  # file size (GB)
-    total, used, free = (x / gib for x in shutil.disk_usage(path))  # bytes
-
-    if data * sf < free:
-        return True  # sufficient space
-
-    # Insufficient space
-    text = (
-        f"WARNING ⚠️ Insufficient free disk space {free:.1f} GB < {data * sf:.3f} GB required, "
-        f"Please free {data * sf - free:.1f} GB additional disk space and try again."
-    )
-    if hard:
-        raise MemoryError(text)
-    LOGGER.warning(text)
-    return False
 
 
-def get_google_drive_file_info(link):
-    """
-    Retrieves the direct download link and filename for a shareable Google Drive file link.
-
-    Args:
-        link (str): The shareable link of the Google Drive file.
-
-    Returns:
-        (str): Direct download URL for the Google Drive file.
-        (str): Original filename of the Google Drive file. If filename extraction fails, returns None.
-
-    Example:
-        ```python
-        from ultralytics.utils.downloads import get_google_drive_file_info
-
-        link = "https://drive.google.com/file/d/1cqT-cJgANNrhIHCrEufUYhQ4RqiWG_lJ/view?usp=drive_link"
-        url, filename = get_google_drive_file_info(link)
-        ```
-    """
-    file_id = link.split("/d/")[1].split("/view")[0]
-    drive_url = f"https://drive.google.com/uc?export=download&id={file_id}"
-    filename = None
-
-    # Start session
-    with requests.Session() as session:
-        response = session.get(drive_url, stream=True)
-        if "quota exceeded" in str(response.content.lower()):
-            raise ConnectionError(
-                emojis(
-                    f"❌  Google Drive file download quota exceeded. "
-                    f"Please try again later or download this file manually at {link}."
-                )
-            )
-        for k, v in response.cookies.items():
-            if k.startswith("download_warning"):
-                drive_url += f"&confirm={v}"  # v is token
-        if cd := response.headers.get("content-disposition"):
-            filename = re.findall('filename="(.+)"', cd)[0]
-    return drive_url, filename
 
 
 def safe_download(
@@ -252,22 +177,17 @@ def safe_download(
         path = safe_download(link)
         ```
     """
-    gdrive = url.startswith("https://drive.google.com/")  # check if the URL is a Google Drive link
-    if gdrive:
-        url, file = get_google_drive_file_info(url)
-
     f = Path(dir or ".") / (file or url2file(url))  # URL converted to filename
     if "://" not in str(url) and Path(url).is_file():  # URL exists ('://' check required in Windows Python<3.10)
         f = Path(url)  # filename
     elif not f.is_file():  # URL and file do not exist
-        uri = (url if gdrive else clean_url(url)).replace(  # cleaned and aliased url
+        uri = clean_url(url).replace(  # cleaned and aliased url
             "https://github.com/ultralytics/assets/releases/download/v0.0.0/",
             "https://ultralytics.com/assets/",  # assets alias
         )
         desc = f"Downloading {uri} to '{f}'"
         LOGGER.info(f"{desc}...")
         f.parent.mkdir(parents=True, exist_ok=True)  # make directory if missing
-        check_disk_space(url, path=f.parent)
         for i in range(retry + 1):
             try:
                 if curl or i > 0:  # curl download with retry, continue
@@ -317,35 +237,6 @@ def safe_download(
         return unzip_dir
 
 
-def get_github_assets(repo="ultralytics/assets", version="latest", retry=False):
-    """
-    Retrieve the specified version's tag and assets from a GitHub repository. If the version is not specified, the
-    function fetches the latest release assets.
-
-    Args:
-        repo (str, optional): The GitHub repository in the format 'owner/repo'. Defaults to 'ultralytics/assets'.
-        version (str, optional): The release version to fetch assets from. Defaults to 'latest'.
-        retry (bool, optional): Flag to retry the request in case of a failure. Defaults to False.
-
-    Returns:
-        (tuple): A tuple containing the release tag and a list of asset names.
-
-    Example:
-        ```python
-        tag, assets = get_github_assets(repo="ultralytics/assets", version="latest")
-        ```
-    """
-    if version != "latest":
-        version = f"tags/{version}"  # i.e. tags/v6.2
-    url = f"https://api.github.com/repos/{repo}/releases/{version}"
-    r = requests.get(url)  # github api
-    if r.status_code != 200 and r.reason != "rate limit exceeded" and retry:  # failed and not 403 rate limit exceeded
-        r = requests.get(url)  # try again
-    if r.status_code != 200:
-        LOGGER.warning(f"⚠️ GitHub assets check failure for {url}: {r.status_code} {r.reason}")
-        return "", []
-    data = r.json()
-    return data["tag_name"], [x["name"] for x in data["assets"]]  # tag, assets i.e. ['yolo11n.pt', 'yolov8s.pt', ...]
 
 
 def attempt_download_asset(file, repo="ultralytics/assets", release="v8.3.0", **kwargs):
@@ -391,13 +282,6 @@ def attempt_download_asset(file, repo="ultralytics/assets", release="v8.3.0", **
 
         elif repo == GITHUB_ASSETS_REPO and name in GITHUB_ASSETS_NAMES:
             safe_download(url=f"{download_url}/{release}/{name}", file=file, min_bytes=1e5, **kwargs)
-
-        else:
-            tag, assets = get_github_assets(repo, release)
-            if not assets:
-                tag, assets = get_github_assets(repo)  # latest release
-            if name in assets:
-                safe_download(url=f"{download_url}/{tag}/{name}", file=file, min_bytes=1e5, **kwargs)
 
         return str(file)
 

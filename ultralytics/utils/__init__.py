@@ -547,18 +547,6 @@ def read_device_model() -> str:
     return platform.release().lower()
 
 
-def is_ubuntu() -> bool:
-    """
-    Check if the OS is Ubuntu.
-
-    Returns:
-        (bool): True if OS is Ubuntu, False otherwise.
-    """
-    try:
-        with open("/etc/os-release") as f:
-            return "ID=ubuntu" in f.read()
-    except FileNotFoundError:
-        return False
 
 
 def is_colab():
@@ -733,63 +721,12 @@ def is_git_dir():
     return GIT_DIR is not None
 
 
-def get_git_origin_url():
-    """
-    Retrieves the origin URL of a git repository.
-
-    Returns:
-        (str | None): The origin URL of the git repository or None if not git directory.
-    """
-    if IS_GIT_DIR:
-        try:
-            origin = subprocess.check_output(["git", "config", "--get", "remote.origin.url"])
-            return origin.decode().strip()
-        except subprocess.CalledProcessError:
-            return None
 
 
-def get_git_branch():
-    """
-    Returns the current git branch name. If not in a git repository, returns None.
-
-    Returns:
-        (str | None): The current git branch name or None if not a git directory.
-    """
-    if IS_GIT_DIR:
-        try:
-            origin = subprocess.check_output(["git", "rev-parse", "--abbrev-ref", "HEAD"])
-            return origin.decode().strip()
-        except subprocess.CalledProcessError:
-            return None
 
 
-def get_default_args(func):
-    """
-    Returns a dictionary of default arguments for a function.
-
-    Args:
-        func (callable): The function to inspect.
-
-    Returns:
-        (dict): A dictionary where each key is a parameter name, and each value is the default value of that parameter.
-    """
-    signature = inspect.signature(func)
-    return {k: v.default for k, v in signature.parameters.items() if v.default is not inspect.Parameter.empty}
 
 
-def get_ubuntu_version():
-    """
-    Retrieve the Ubuntu version if the OS is Ubuntu.
-
-    Returns:
-        (str): Ubuntu version or None if not an Ubuntu OS.
-    """
-    if is_ubuntu():
-        try:
-            with open("/etc/os-release") as f:
-                return re.search(r'VERSION_ID="(\d+\.\d+)"', f.read())[1]
-        except (FileNotFoundError, AttributeError):
-            return None
 
 
 def get_user_config_dir(sub_dir="Ultralytics"):
@@ -894,22 +831,6 @@ def colorstr(*input):
     return "".join(colors[x] for x in args) + f"{string}" + colors["end"]
 
 
-def remove_colorstr(input_string):
-    """
-    Removes ANSI escape codes from a string, effectively un-coloring it.
-
-    Args:
-        input_string (str): The string to remove color and style from.
-
-    Returns:
-        (str): A new string with all ANSI escape codes removed.
-
-    Examples:
-        >>> remove_colorstr(colorstr("blue", "bold", "hello world"))
-        >>> "hello world"
-    """
-    ansi_escape = re.compile(r"\x1B\[[0-9;]*[A-Za-z]")
-    return ansi_escape.sub("", input_string)
 
 
 class TryExcept(contextlib.ContextDecorator):
