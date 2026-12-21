@@ -283,6 +283,10 @@ git diff v0.2-coarse-prune v0.3-infer-prune -- ultralytics/nn/autobackend.py
 3. **`cfg/__init__.py`（-39 行）**：
    - 清除 `entrypoint()` 中残留的 `RTDETR`/`FastSAM`/`SAM` 分支、`hub`/`solutions`/`settings`/`copy-cfg` 快捷命令以及 `export`/`track`/`val` 分支。
 4. **验收结果**：6/6 终极总验收全部 PASS，官方 `COCO8` / `DOTA8` 四链路数值回归误差保持 `0.0000`。
+5. **长周期 30-Epoch 训练与统一裁判验证（`tests_verify/run_long_train_benchmark.py`）**：
+   - 在官方 `COCO128`（128 张图，80 类 Detect）和 `DOTA8`（航拍 15 类 OBB）上开展 30 epochs 受控对比训练，关闭原版中间验证 RNG 扰动（`val=False`）后，**30 轮全程 `box_loss / cls_loss / dfl_loss` 最大差严格为 `0.000000`**；
+   - 经同一原版裁判评测 `last.pt`：COCO128 `mAP50=0.784741`、`mAP50-95=0.617807`（原版与精简版小数点后 6 位完全相等）；DOTA8 `mAP50=0.948704`、`mAP50-95=0.804089`（小数点后 6 位完全相等）；
+   - 相比原版默认训练（含每轮验证），精简版训练耗时分别缩短 **36.1%**（`138.2s → 88.2s`）与 **46.1%**（`34.8s → 18.8s`）。
 
 ---
 
