@@ -24,7 +24,7 @@
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
 | `v0.0-baseline` | 原版 `ultralytics-8.3.85` 基线 | 144 | 47,110 | — | 6.171 s | 黄金基线 |
 | `v0.1-golden-baseline` | 搭建离线 4 链路回归脚本与黄金基准 JSON | 144 | 47,110 | — | 6.171 s | 4/4 PASS |
-| `v0.2-coarse-prune` | 第一刀：整目录删无关任务/模型/回调/`validator` | 49 | 24,848 | -47.3% | 5.576 s | ALL PASS (`0.0000`) |
+| `v0.2-coarse-prune` | 第 1 阶段：整目录删无关任务/模型/回调/`validator` | 49 | 24,848 | -47.3% | 5.576 s | ALL PASS (`0.0000`) |
 | `v0.3-infer-prune` | 推理链路原位瘦身（纯 PyTorch + 单图/文件夹） | 49 | 22,684 | -51.8% | 5.452 s | ALL PASS (`0.0000`) |
 | `v0.4-core-prune` | 模型/算子/损失/指标/数据集仅留 YOLO11 Detect & OBB | 46 | 17,453 | -63.0% | 5.484 s | ALL PASS (`0.0000`) |
 | `v0.5-utils-prune` | AST 可达性扫描清理外围工具库不可达死代码 | 46 | 15,805 | -66.5% | 5.396 s | ALL PASS (`0.0000`) |
@@ -41,7 +41,7 @@
 | :--- | :--- | :--- | :--- | :--- |
 | **第 1 轮 · `v0.2`<br/>【宏观框架级】** | 整目录删除 `hub` / `solutions` / `trackers`、非 YOLO11 模型（SAM / FastSAM / RTDETR / NAS / World）、`classify/pose/segment`、`validator/exporter/tuner` 及 9 个第三方日志回调 | `Model` 仅保留 `train/predict` 入口；`BaseTrainer` 去除 `validator` 依赖并改按 `-train_loss` 选 `best.pt`；解除启动时对 `solutions` 配置的隐式依赖 | 剥离所有业务外围与多模型包袱，显露出纯 YOLO11 Detect/OBB 骨架；OBB 2-epoch 训练耗时由 16.5s 降至 3.1s，冷启动 `import` 明显提速 | `hub/sol/track`: 5,058→0<br/>`models`: 11,575→348 (-97%)<br/>`engine`: 6,451→3,947 |
 | **第 2 轮 · `v0.3`<br/>【推理链路级】** | 原位精简 `autobackend.py`（785→156行）、`loaders.py`（658→88行）、`build.py`、`predictor.py` 与 `results.py`（删 `Masks`/`Keypoints`/`Probs` 及多格式导出） | 推理后端严格收口为仅支持 PyTorch (`*.pt` / `nn.Module`)；输入源严格收口为仅支持单图与图片文件夹；非法源/非 PT 权重直接抛 `TypeError` 拦截 | 极简打通「图像→预处理→PyTorch 前向→NMS→Boxes/OBB」推理主干，彻底切断对 ONNX / TRT / 视频流等外部依赖，阅读成本大降 | `nn`: 5,042→4,418<br/>`data`: 5,237→4,571<br/>`engine`: 3,947→3,073 |
-| **第 3 轮 · `v0.4`<br/>【算子/损失级】** | 删除 `nn/modules/transformer`、`activation`、`utils`；AST 原位抽取 YOLO11 15 个核心算子；`tasks.py` 仅留 Detect/OBBModel；`loss/metrics/dataset/augment` 剔除非 Detect/OBB 类 | `nn/` 目录再降 66%；`metrics.py` 从 1,286 行压至 223 行仅留框与旋转框 IoU/ProbIoU；保留原包路径，官方 `.pt` 权重零修改直读 | 精准提炼出 YOLO11 核心算法本质（15 个算子 + `v8DetectionLoss`/`v8OBBLoss`），成为后续魔改 Backbone / Neck / Loss 的清晰底座 | `nn`: 4,418→1,499 (-66%)<br/>`utils`: 9,232→7,732<br/>`data`: 4,571→3,759 |
+| **第 3 轮 · `v0.4`<br/>【算子/损失级】** | 删除 `nn/modules/transformer`、`activation`、`utils`；AST 原位抽取 YOLO11 15 个核心算子；`tasks.py` 仅留 Detect/OBBModel；`loss/metrics/dataset/augment` 剔除非 Detect/OBB 类 | `nn/` 目录再降 66%；`metrics.py` 从 1,286 行压至 223 行仅留框与旋转框 IoU/ProbIoU；保留原包路径，官方 `.pt` 权重零修改直读 | 精准提炼出 YOLO11 核心算法本质（15 个算子 + `v8DetectionLoss`/`v8OBBLoss`），成为后续二次开发与改进 Backbone / Neck / Loss 的清晰底座 | `nn`: 4,418→1,499 (-66%)<br/>`utils`: 9,232→7,732<br/>`data`: 4,571→3,759 |
 | **第 4 轮 · `v0.5`<br/>【微观函数级】** | 编写 AST 全仓库可达性扫描脚本，清理 `ops.py`（掩码/关键点）、`plotting.py`（Annotator 16 个死方法）、`data/utils.py`（`HUBDatasetStats`）、`checks/cfg/torch_utils` | 清除全部跨文件零引用的孤立函数与冗余 CLI 子命令；`cfg.TASKS` 收紧为 `{detect, obb}`、`cfg.MODES` 收紧为 `{train, predict}` | 用静态程序分析替代人工肉眼猜测实现“零误删”收口；抽查任意源码文件均干净清爽，无历史残留分支 | `utils`: 7,732→6,663<br/>`data`: 3,759→3,466<br/>`cfg`: 1,042→756 |
 | **第 5 轮 · `v1.0`<br/>【方法内深度纯减法】** | 原位删除 `augment.py` 中 `BaseTransform`/`CopyPaste`/`Albumentations` 及 mask/keypoint 分支；清理 `data/utils.py` 级联死函数、`files.py` 6 死函数、`downloads.py` Google Drive 分支、`plotting.py` 死方法及 `cfg.entrypoint` 残留 `RTDETR/SAM/export` 分支 | 严格做到“只删减、不重构、不删原版注释”；保留 OBB 所需的 8 点 `segments` 仿射变换，清除全部残留非 Detect/OBB 方法内分支 | 总代码量进一步降至 14,727 行（-68.7%），且 6/6 终极总验收与官方 4 链路误差仍严格保持 `0.0000` | `data`: -621 行<br/>`utils`: -408 行<br/>`cfg`: -49 行 |
 
@@ -113,7 +113,7 @@ flowchart LR
 
 ---
 
-## 六、关键架构理解与踩坑总结
+## 六、关键架构理解与技术难点与解决方案
 
 1. **官方 `.pt` 权重反序列化耦合**：Ultralytics 的 `.pt` 权重通过 `torch.save` 直接序列化模型对象，依赖 `ultralytics.nn.tasks` 与 `ultralytics.nn.modules` 的模块路径与类名。通过保留原包路径与 15 个 YOLO11 实际算子（`Conv/DWConv/Concat/DFL/SPPF/C2f/C3/Bottleneck/C3k2/C3k/Attention/PSABlock/C2PSA/Detect/OBB`），实现了对官方预训练权重的零修改无缝加载。
 2. **Detect 与 OBB 的核心差异点**：

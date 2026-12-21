@@ -8,7 +8,7 @@
 
 ## 第一部分：自己动手验证怎么跑程序？
 
-> **前提注意（防“串包”铁律）**：如果你电脑的 Python 环境（`site-packages`）里曾经 `pip install ultralytics` 过原版包，直接运行 `import ultralytics` 可能会误加载系统原版！  
+> **前提注意（防“串包”原则）**：如果你电脑的 Python 环境（`site-packages`）里曾经 `pip install ultralytics` 过原版包，直接运行 `import ultralytics` 可能会误加载系统原版！  
 > **正确做法**：始终 `cd D:\PythonProject\ChuangXinBan\yolo11_simplify_task\yolov11-mini` 后在该目录下运行（或在脚本开头写 `sys.path.insert(0, r"D:\PythonProject\ChuangXinBan\yolo11_simplify_task\yolov11-mini")`），并打印 `ultralytics.__file__` 确认路径落在 `yolov11-mini` 内。
 
 ### 1. 一键跑完 6 项终极总验收（最推荐，现场演示首选）
@@ -132,18 +132,18 @@ git diff v0.2-coarse-prune v0.3-infer-prune -- ultralytics/nn/autobackend.py
 
 ## 第二部分：总体精简设计思想（为什么分 4 轮、为什么原位精简）
 
-原版 `ultralytics-8.3.85` 的 `ultralytics/` 包下有 **144 个 `.py` 文件、47,110 行代码**，它是一个“全家桶框架”（覆盖 6+ 种视觉任务、8+ 个模型家族、16 种部署推理后端、10+ 种输入源、9 个第三方实验平台）。
+原版 `ultralytics-8.3.85` 的 `ultralytics/` 包下有 **144 个 `.py` 文件、47,110 行代码**，它是一个“多任务综合框架”（覆盖 6+ 种视觉任务、8+ 个模型家族、16 种部署推理后端、10+ 种输入源、9 个第三方实验平台）。
 
 如果一上来盲删，极易出现“连环 `ImportError` / 删完后跑出来的框偏移却不知哪一步剪坏了”。因此我们确立了三条核心工程方法：
 
-1. **由大到小、四层剥洋葱式推进**：
-   - **第 1 轮（宏观框架级 `v0.2`）**：先整块砍掉与 YOLO11 Detect/OBB 毫无关系的独立子系统（`hub` / `solutions` / `trackers` / 其他模型 / 其他任务 / `validator`），立刻瘦身近一半；
+1. **由大到小、四层由宏观到微观逐层推进**：
+   - **第 1 轮（宏观框架级 `v0.2`）**：先整块移除与 YOLO11 Detect/OBB 毫无关系的独立子系统（`hub` / `solutions` / `trackers` / 其他模型 / 其他任务 / `validator`），立刻瘦身近一半；
    - **第 2 轮（推理链路级 `v0.3`）**：把推理入口的 6 个关键文件收紧到“仅单图/文件夹 + 仅 PyTorch”；
    - **第 3 轮（算子与算法核心级 `v0.4`）**：深入模型内部，仅保留 YOLO11 Detect/OBB 真正执行到的 15 个算子、2 个模型类、2 套损失函数与 IoU/ProbIoU；
    - **第 4 轮（微观函数级 `v0.5`）**：用 **AST 跨文件可达性分析** 静态扫出全仓库零引用死函数，实现“零误删”收口。
 2. **坚持“原位精简”，绝不推倒重写**：
    - **技术硬原因**：Ultralytics 官方预训练权重 `yolo11n.pt` / `yolo11n-obb.pt` 不是纯 `state_dict`，而是直接用 `torch.save` 序列化了整个模型对象（pickle）。反序列化时 Python 会按权重里记录的模块路径去寻找 `ultralytics.nn.tasks.DetectionModel`、`ultralytics.nn.modules.block.C3k2`、`ultralytics.nn.modules.head.OBB` 等类。
-   - **收益**：保留原版包路径、类名、方法签名与代码风格，既满足“极致简化原代码而非原创玩具代码”的规范要求，又实现了**官方预训练权重零转换直接加载**。
+   - **收益**：保留原版包路径、类名、方法签名与代码风格，既满足“极致简化原代码而非原创非规范重构代码”的规范要求，又实现了**官方预训练权重零转换直接加载**。
 3. **每轮必过黄金基线回归**：
    - 保留原版目录 `ultralytics-8.3.85` 原封不动；每轮裁剪提交前必须跑通 4 链路自动化测试，确认 `max_conf_diff = 0.000000`、`max_xyxy_diff = 0.0000`、`max_xywhr_diff = 0.0000`。
 
@@ -191,7 +191,7 @@ git diff v0.2-coarse-prune v0.3-infer-prune -- ultralytics/nn/autobackend.py
     2. 在 `BaseTrainer.setup_train()` 中跳过 `test_loader` 构建；
     3. 在 `BaseTrainer.validate()` 中改用**负训练总损失** `-float(self.tloss.sum().item())` 作为 `fitness`（loss 越小 fitness 越高，自然触发保存 `best.pt`）；
     4. 在 `BaseTrainer.final_eval()` 中**保留 `strip_optimizer()`**（把优化器动量、FP32 梯度等训练状态剥离，将权重从几十 MB 压缩到 ~5.6 MB 的干净推理权重），仅去掉末尾调用 `self.validator` 的那 4 行。
-- **真实踩坑实录**：
+- **真实隐式依赖问题与解法**：
   1. `utils/__init__.py` 第 531 行在 `import ultralytics` 时会无条件执行 `yaml_load("cfg/solutions/default.yaml")`，删掉 `cfg/solutions/` 后直接报 `FileNotFoundError` → 将其改为 `DEFAULT_SOL_DICT = {}`；
   2. `utils/callbacks/base.py` 中的 `add_integration_callbacks()` 动态导入了 9 个已删回调 → 将其精简为空函数；
   3. `autobackend.py` 中 `_model_type()` 调用了已删的 `exporter.export_formats()` 且调用方按 17 元组解包 → 先临时占位返回 17 元组，留待下一轮彻底重写。
@@ -212,7 +212,7 @@ git diff v0.2-coarse-prune v0.3-infer-prune -- ultralytics/nn/autobackend.py
 | [engine/predictor.py](file:///D:/PythonProject/ChuangXinBan/yolov11-mini/ultralytics/engine/predictor.py) | `410 → 342` | 删除 `classify_transforms`、视频写入器 `vid_writer` (`cv2.VideoWriter`)、`STREAM_WARNING` 及 `save_predicted_images()` 的视频保存分支（只留 `cv2.imwrite` 存图）。 |
 | [engine/results.py](file:///D:/PythonProject/ChuangXinBan/yolov11-mini/ultralytics/engine/results.py) | `1,806 → 1,000` (**-45%**) | 删除 `Masks`（分割）、`Keypoints`（姿态）、`Probs`（分类）三个结果类，删除 `to_df`/`to_csv`/`to_xml`/`to_json`/`to_sql` 等数据分析导出方法，清理 `Results.plot()` / `save_txt()` / `verbose()` / `summary()` 中的非 Detect/OBB 分支，仅保留 `BaseTensor`、`Results`、`Boxes`、`OBB`。 |
 
-- **真实踩坑实录**：
+- **真实隐式依赖问题与解法**：
   - `predictor.py` 第 160 行和第 241 行在 `pre_transform` 和 `warmup` 里曾读取 `self.model.imx` 和 `self.model.triton` 属性；由于 `AutoBackend` 已删除这两个非 PT 后端属性，必须同步将其精简为只判断 `self.model.pt`，否则运行时报 `AttributeError`。
 
 ---
@@ -220,7 +220,7 @@ git diff v0.2-coarse-prune v0.3-infer-prune -- ultralytics/nn/autobackend.py
 ### 第 3 轮代码迭代：`v0.4-core-prune`（模型算子与损失/指标核心级精简）
 
 > **体量变化**：`49 → 46` 文件；`22,684 → 17,453` 行（单轮 **-5,231 行**，累计 **-63.0%**）  
-> **精准动刀**：`nn/` 目录暴降 **66%**（`4,418 → 1,499` 行），核心算法骨架完全浮出水面
+> **精准动刀**：`nn/` 目录大幅缩减 **66%**（`4,418 → 1,499` 行），核心算法骨架完全浮出水面
 
 #### 1. 网络算子裁剪（为什么刚好保留这 15 个算子？）
 查阅 `ultralytics/cfg/models/11/yolo11.yaml` 与 `yolo11-obb.yaml`，YOLO11 Backbone + Neck + Head 完整前向链路由且仅由以下 **15 个算子**（加 PyTorch 内置 `nn.Upsample`）构成：
@@ -236,7 +236,7 @@ git diff v0.2-coarse-prune v0.3-infer-prune -- ultralytics/nn/autobackend.py
 - **`utils/metrics.py`（`1,286 → 223` 行，-83%）**：由于 `v0.2` 已删除 `validator`，整整 1,000+ 行用于验证阶段的 `ConfusionMatrix`、`ap_per_class`、`compute_ap`、`plot_pr_curve`、`DetMetrics`/`OBBMetrics` 等彻底失去调用者；本轮仅保留训练 Loss、数据增强和 NMS 真正用到的 6 个几何计算函数：`bbox_ioa`、`box_iou`、`bbox_iou`、`_get_covariance_matrix`、`probiou`、`batch_probiou`。
 - **`data/dataset.py`（`521 → 231` 行）与 `data/augment.py`（`2,746 → 2,224` 行）**：删除 `ClassificationDataset`、`GroundingDataset`、`YOLOMultiModalDataset`、`SemanticDataset`、`YOLOConcatDataset` 及 6 个分类/文本多模态增强类（`RandomLoadText`、`classify_transforms`、`classify_augmentations`、`ClassifyLetterBox`、`CenterCrop`、`ToTensor`）。
 
-- **真实踩坑实录（全靠回归测试秒级定位）**：
+- **真实隐式依赖问题与解法（全靠回归测试秒级定位）**：
   1. `nn/__init__.py` 仍导出已删的 `ClassificationModel`/`SegmentationModel` → 同步改为仅导出 `BaseModel`/`DetectionModel`/`OBBModel`；
   2. `nn/tasks.py` 的 `torch_safe_load()` 中有一条兼容 YOLOv10 的旧属性映射 `"v10DetectLoss": "E2EDetectLoss"`，在加载 `yolo11n.pt` 时触发 `AttributeError` → 删除该条 YOLOv10 映射；
   3. `DetectionModel.__init__` 第 271 行计算 stride 时有 `isinstance(m, (Segment, Pose, OBB))` → 改为 `isinstance(m, OBB)`；
@@ -270,7 +270,7 @@ git diff v0.2-coarse-prune v0.3-infer-prune -- ultralytics/nn/autobackend.py
 ### 第 5 轮代码迭代：`v1.0-deep-prune`（方法内残留分支深度纯减法）
 
 > **体量变化**：`46` 文件；`15,805 → 14,727` 行（单轮 **-1,078 行**，累计 **-68.7%**）  
-> **核心原则**：严格遵守“只对代码或结构做原位删减、不重构、不删原版注释刷数字”
+> **核心原则**：严格遵守“只对代码或结构做原位删减、不重构、不删原版注释人为压低行数”
 
 1. **`data/augment.py`（-489 行）与 `data/utils.py`（-132 行）**：
    - 删除零引用的 `BaseTransform`（118 行）、实例分割用的 `CopyPaste`（101 行）和第三方包装类 `Albumentations`（191 行）；
@@ -299,10 +299,10 @@ git diff v0.2-coarse-prune v0.3-infer-prune -- ultralytics/nn/autobackend.py
 ## 第四部分：汇报答辩高频追问 Q&A
 
 1. **老师问：“你删了 66.5% 的代码，怎么保证没把精度删掉或把隐藏逻辑删坏？”**
-   - **答**：在动第一刀前就保留了原版 `ultralytics-8.3.85` 作为黄金基线，用官方 `yolo11n.pt` + `COCO8 val`（4 图）和 `yolo11n-obb.pt` + `DOTA8 val`（4 张航拍图）跑出基准结果并保存为 JSON。每一轮 Git 提交都必须通过 `run_regression.py` 逐框比对，4 链路实测最大置信度误差和坐标误差均为 `0.0000`；训练上也跑通了 Detect 与 OBB 的 2-epoch 确定性训练（loss 逐 step 与原版一致）及权重重载推理闭环。
+   - **答**：在开展精简前就保留了原版 `ultralytics-8.3.85` 作为黄金基线，用官方 `yolo11n.pt` + `COCO8 val`（4 图）和 `yolo11n-obb.pt` + `DOTA8 val`（4 张航拍图）跑出基准结果并保存为 JSON。每一轮 Git 提交都必须通过 `run_regression.py` 逐框比对，4 链路实测最大置信度误差和坐标误差均为 `0.0000`；训练上也跑通了 Detect 与 OBB 的 2-epoch 确定性训练（loss 逐 step 与原版一致）及权重重载推理闭环。
 
 2. **老师问：“你把 `validator` 彻底删了，那训练的时候怎么保存 `best.pt`？”**
-   - **答**：需求明确要求“仅保留 `train` 与 `predict`，其他无用全删”。原版 `BaseTrainer` 通过 `validator` 算 mAP 作为 `fitness` 来更新 `best.pt`。精简时我们在 `BaseTrainer.validate()` 中改用 `-train_loss`（负训练总损失）作为 `fitness`，依然保留了 `best.pt` / `last.pt` 自动保存与 `final_eval()` 的 `strip_optimizer()` 权重瘦身，这样既多砍掉了约 1,500 行验证与指标代码，又保证了训练输出权重可直接用于 PyTorch 推理。
+   - **答**：需求明确要求“仅保留 `train` 与 `predict`，其他无用全删”。原版 `BaseTrainer` 通过 `validator` 算 mAP 作为 `fitness` 来更新 `best.pt`。精简时我们在 `BaseTrainer.validate()` 中改用 `-train_loss`（负训练总损失）作为 `fitness`，依然保留了 `best.pt` / `last.pt` 自动保存与 `final_eval()` 的 `strip_optimizer()` 权重瘦身，这样既多移除了约 1,500 行验证与指标代码，又保证了训练输出权重可直接用于 PyTorch 推理。
 
 3. **老师问：“为什么精简后还能直接加载官方下载的 `yolo11n.pt` 和 `yolo11n-obb.pt`？”**
    - **答**：因为我们坚持“原位精简”而非“推倒重写”。官方 `.pt` 权重是通过 PyTorch pickle 序列化整个模型对象的，依赖 `ultralytics.nn.tasks` 和 `ultralytics.nn.modules` 的路径与类名。我们通过 AST 精准保留了 YOLO11 Detect/OBB 实际用到的全部 15 个核心算子与原包结构，因此官方全系列 YOLO11 权重都无需转换即可零误差加载。
